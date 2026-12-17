@@ -6,6 +6,7 @@
 
 | 版本 | 发布日期 | 在线访问链接 | 主要内容说明 |
 | :--- | :--- | :--- | :--- |
+| `v1.0-proto-r2`（当前首测基准） | 2026-12-17 | [https://adastra888.github.io/studywell/](https://adastra888.github.io/studywell/) | 已完成跨模式设置锁定、390px 提醒文案优化、级联置空与首测指引同步 |
 | `v1.0-proto-r1` 高保真原型 V1 | 2026-12-17 | [https://adastra888.github.io/studywell/](https://adastra888.github.io/studywell/) | 免登录直开，覆盖专注计时、低打扰提醒（延后复弹/跳过）、6 类微运动引导、记录纠错与 ECharts 健康统计看板，支持演示/正常双模式隔离 |
 
 > 同步查看最新进度请移步：[开发进展与资源看板](../../docs/进度与资源看板.md)；演示与测试步骤请见 [第一轮测试与演示说明](../../docs/第一轮测试与演示说明.md)。
