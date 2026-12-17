@@ -1,0 +1,34 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.vite/
+.cache/
+
+# Environment & local config
+.env
+.env.*
+*.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+~$*
+
+# Large media & archive files (please share via cloud drive links instead)
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.zip
+*.rar
+*.7z
