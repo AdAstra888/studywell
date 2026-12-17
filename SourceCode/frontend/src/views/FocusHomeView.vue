@@ -46,9 +46,9 @@ const ringOffset = computed(() => {
 const phaseBadge = computed(() => {
   switch (store.phase.value) {
     case 'running':
-      return { text: '专注中 (running)', cls: 'bg-emerald-100 text-emerald-800' }
+      return { text: '专注计时中', cls: 'bg-emerald-100 text-emerald-800' }
     case 'paused':
-      return { text: '已暂停 (paused)', cls: 'bg-amber-100 text-amber-800' }
+      return { text: '已暂停', cls: 'bg-amber-100 text-amber-800' }
     case 'reminding':
       return { text: '柔和提醒已弹出', cls: 'bg-sky-100 text-sky-800' }
     case 'snoozed':
@@ -56,7 +56,7 @@ const phaseBadge = computed(() => {
     case 'exercising':
       return { text: '微运动跟练中', cls: 'bg-emerald-100 text-emerald-800' }
     default:
-      return { text: '未开始 (idle)', cls: 'bg-slate-100 text-slate-600' }
+      return { text: '准备就绪', cls: 'bg-slate-100 text-slate-600' }
   }
 })
 
@@ -91,7 +91,7 @@ const handleEndManually = () => {
   const ended = store.endFocusManually()
   if (ended) {
     showToast(
-      `已手动结束专注（状态：ended，有效专注 ${ended.elapsedFocusSeconds} 秒，不含暂停时间）`,
+      `已手动结束专注（本次有效专注 ${ended.elapsedFocusSeconds} 秒，不含暂停时间）`,
       'info'
     )
   } else {

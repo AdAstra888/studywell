@@ -14,7 +14,7 @@ const recommendedExercise = computed(() => {
 
 const snoozeLabel = computed(() =>
   store.isDemoMode.value
-    ? `延后 ${store.settings.value.normalSnoozeMinutes} 分钟（演示 ${store.settings.value.demoSnoozeSeconds} 秒）`
+    ? `${store.settings.value.demoSnoozeSeconds} 秒后提醒`
     : `延后 ${store.settings.value.normalSnoozeMinutes} 分钟`
 )
 
@@ -109,20 +109,20 @@ const handleSkip = () => {
           <button
             type="button"
             data-testid="reminder-snooze"
-            class="flex items-center justify-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
+            class="flex items-center justify-center gap-1 rounded-2xl border border-amber-200 bg-amber-50 px-2 py-2.5 text-xs font-semibold whitespace-nowrap text-amber-800 transition hover:bg-amber-100"
             @click="handleSnooze"
           >
             <Clock3 class="h-3.5 w-3.5 shrink-0" />
-            <span class="truncate">{{ snoozeLabel }}</span>
+            <span>{{ snoozeLabel }}</span>
           </button>
           <button
             type="button"
             data-testid="reminder-skip"
-            class="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+            class="flex items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white px-2 py-2.5 text-xs font-medium whitespace-nowrap text-slate-600 transition hover:bg-slate-50"
             @click="handleSkip"
           >
             <SkipForward class="h-3.5 w-3.5 shrink-0" />
-            <span class="truncate">跳过（不计完成）</span>
+            <span>跳过（不计完成）</span>
           </button>
         </div>
       </div>

@@ -5,7 +5,7 @@
 ## 在线访问地址（免登录直开）
 
 - **GitHub Pages 公网入口**：[https://adastra888.github.io/studywell/](https://adastra888.github.io/studywell/)
-- **可复测版本标签**：`v1.0-proto-r1`
+- **可复测版本标签**：`v1.0-proto-r2`（保留首版标签 `v1.0-proto-r1`）
 - **兼容性**：支持桌面浏览器（1440px）与手机浏览器（390px）免登录直开，采用 Hash 路由，任意页面按 F5 刷新均正常加载无 404。
 
 ## 快速体验指引

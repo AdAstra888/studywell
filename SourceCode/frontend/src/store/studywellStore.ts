@@ -883,11 +883,29 @@ export function useStudyWellStore() {
   }
 
   const deleteStudySession = (id: string) => {
+    const deletedReminderIds = new Set(
+      reminders.value.filter((r) => r.sessionId === id).map((r) => r.id)
+    )
     sessions.value = sessions.value.filter((s) => s.id !== id)
     reminders.value = reminders.value.filter((r) => r.sessionId !== id)
-    activities.value = activities.value.map((a) =>
-      a.sessionId === id ? { ...a, sessionId: null, updatedAt: new Date().toISOString() } : a
-    )
+    const nowIso = new Date().toISOString()
+    activities.value = activities.value.map((a) => {
+      const matchesSession = a.sessionId === id
+      const matchesDeletedReminder =
+        a.reminderId !== null && deletedReminderIds.has(a.reminderId)
+      if (matchesSession || matchesDeletedReminder) {
+        return {
+          ...a,
+          sessionId: null,
+          reminderId: null,
+          updatedAt: nowIso,
+        }
+      }
+      return a
+    })
+    for (const rid of deletedReminderIds) {
+      committedActivityActionKeys.delete(`rem:${rid}`)
+    }
     persistSessions()
     persistReminders()
     persistActivities()
@@ -895,7 +913,13 @@ export function useStudyWellStore() {
 
   const deleteReminderLog = (id: string) => {
     reminders.value = reminders.value.filter((r) => r.id !== id)
+    const nowIso = new Date().toISOString()
+    activities.value = activities.value.map((a) =>
+      a.reminderId === id ? { ...a, reminderId: null, updatedAt: nowIso } : a
+    )
+    committedActivityActionKeys.delete(`rem:${id}`)
     persistReminders()
+    persistActivities()
   }
 
   // Lightweight Management Preview CRUD (never mutates DEFAULT_EXERCISES constant)

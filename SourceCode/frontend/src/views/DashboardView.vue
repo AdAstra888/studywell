@@ -211,7 +211,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
       <div>
         <h1 class="text-lg font-bold text-slate-900 sm:text-xl">活动记录与健康统计看板</h1>
         <p class="mt-0.5 text-xs text-slate-500">
-          所有指标均由明细实时派生（按 Asia/Shanghai 自然日切分），修改或删除后立即联动重算
+          所有统计均由明细记录实时计算，修改或删除后立即同步更新
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -479,7 +479,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
                       : 'bg-amber-100 text-amber-800'
                   "
                 >
-                  {{ SESSION_STATUS_LABELS[s.status] }} ({{ s.status }})
+                  {{ SESSION_STATUS_LABELS[s.status] }}
                 </span>
                 <span class="text-xs text-slate-400">
                   结束时间：{{ formatShanghaiDateTime(s.endedAt ?? s.createdAt) }}
@@ -494,6 +494,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
             </div>
             <button
               type="button"
+              data-testid="btn-delete-session"
               class="self-end rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 sm:self-center"
               @click="handleDeleteSession(s.id)"
             >
@@ -531,7 +532,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
                   <CheckCircle2 v-if="r.action === 'accept'" class="h-3 w-3" />
                   <SkipForward v-else-if="r.action === 'skip'" class="h-3 w-3" />
                   <Clock3 v-else class="h-3 w-3" />
-                  {{ REMINDER_ACTION_LABELS[r.action] }} ({{ r.action }})
+                  {{ REMINDER_ACTION_LABELS[r.action] }}
                 </span>
                 <span class="text-xs text-slate-500">
                   第 {{ r.roundNo }} 轮 · 第 {{ r.attemptNo }} 次提醒

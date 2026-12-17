@@ -192,7 +192,7 @@ const handleCancel = () => {
 
         <p class="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
           <ShieldCheck class="h-3.5 w-3.5 text-emerald-600" />
-          同一提醒会话具备 reminderId 唯一约束，连续多次点击仅记账 1 次
+          每次提醒仅计入一次打卡，重复点击不会重复统计
         </p>
       </div>
     </div>

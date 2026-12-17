@@ -76,7 +76,7 @@ const handleSubmit = () => {
       durationSeconds: safeDuration,
       completedAt: nextCompletedAt,
     })
-    emit('saved', '活动记录已更新，看板指标与 ECharts 图表已实时重算')
+    emit('saved', '活动记录已更新，统计与图表已实时重新计算')
   } else {
     store.addManualActivity({
       exerciseId: form.exerciseId,
@@ -154,7 +154,7 @@ const handleSubmit = () => {
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-slate-600">完成日期（UTC+8）</label>
+              <label class="block text-xs font-medium text-slate-600">完成日期</label>
               <input
                 v-model="form.completedDate"
                 data-testid="activity-editor-date"
