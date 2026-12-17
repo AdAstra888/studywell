@@ -79,8 +79,8 @@ exercise_item (1) ── (N) activity_record
 | `user_setting` | `UserSetting` | 用户设置（演示 / 正常模式时间参数、提醒与声音开关） | `user_id` 主键兼外键，与 `user` 一对一，级联删除 |
 | `exercise_item` | `ExerciseItem` | 微运动动作库（v1 内置 6 条） | `category` 枚举校验；`steps_json` 存步骤 JSON 数组 |
 | `study_session` | `StudySession` | 每次专注会话的状态与时长 | `source` / `status` 枚举校验；按用户与来源建索引 |
-| `reminder_log` | `ReminderLog` | 每轮休息提醒的用户动作记录 | 唯一约束 `(session_id, round_no, attempt_no)` 防重复记录同一轮同一次提醒 |
-| `activity_record` | `ActivityRecord` | 完成的微运动记录 | 唯一约束 `(reminder_id)` 防同一提醒重复记账；`exercise_title` 为完成时标题快照 |
+| `reminder_log` | `ReminderLog` | 每轮休息提醒的用户动作记录 | 唯一约束 `(session_id, round_no, attempt_no)` 防重复记录同一轮同一次提醒；`session_id` 外键 `ON DELETE CASCADE` |
+| `activity_record` | `ActivityRecord` | 完成的微运动记录 | 唯一约束 `(reminder_id)` 防同一提醒重复记账；`session_id`、`reminder_id` 均可空且外键均为 `ON DELETE SET NULL`；`exercise_title` 为完成时标题快照 |
 | `user_feedback` | `UserFeedback` | 用户使用反馈与评分 | `rating` 允许为空，取值 1~5；`source` 枚举校验 |
 
 ### 2.3 业务数据关系说明
@@ -89,8 +89,32 @@ exercise_item (1) ── (N) activity_record
 2. **提醒 → 微运动记录**：用户选择 `accept` 后进入微运动倒计时，倒计时完成才写入一条 `activity_record`，并与该提醒的 `id` 关联（`reminderId`）。同一 `reminderId` 最多对应一条完成记录，因此连点「完成」或重复提交不会产生多条记录。
 3. **跳过与延后**：`skip` 只写入 `reminder_log`（`action='skip'`），**不会**生成 `activity_record`，不增加完成次数；`snooze` 只写入 `reminder_log`（`action='snooze'`），也不生成活动记录，不计入休息达标率分母。
 4. **动作库快照**：`activity_record.exercise_id` 外键指向 `exercise_item.id`，同时保存 `exercise_title` 快照，动作库后续调整文案时历史记录仍能正确显示。
-5. **纠错联动**：看板统计（`DailyStats`）不单独落库，而是由 `study_session`、`reminder_log`、`activity_record` 明细实时派生。修改或删除活动记录、删除会话后，看板与列表必须立即重算并刷新。
+5. **纠错联动**：看板统计（`DailyStats`）不单独落库，而是由 `study_session`、`reminder_log`、`activity_record` 明细实时派生。修改或删除活动记录、删除提醒、删除会话后，看板与列表必须立即重算并刷新。
 6. **数据隔离**：`study_session`、`reminder_log`、`activity_record`、`user_feedback` 均带 `source` 字段（`demo` / `normal`），所有列表与统计查询都必须同时按 `userId` 与 `source` 过滤，禁止混算。
+
+### 2.4 删除专注会话的级联删除语义与前后端一致规则
+
+删除一条专注会话（`DELETE /api/v1/sessions/{id}` 或前端本地存储适配层删除会话）时，必须同时满足以下数据库外键语义与前端行为，二者不允许出现分歧：
+
+| 外键 / 字段 | 约束或类型 | 删除 `study_session` 后的结果 |
+| :--- | :--- | :--- |
+| `reminder_log.session_id` → `study_session.id` | `ON DELETE CASCADE` | 该会话关联的所有 `reminder_log` 被级联删除（对应的跳过 / 延后次数随之从统计中移除） |
+| `activity_record.session_id` → `study_session.id` | `ON DELETE SET NULL`（列可空） | `activity_record` 保留，`session_id` 置为 `NULL` |
+| `activity_record.reminder_id` → `reminder_log.id` | `ON DELETE SET NULL`（列可空） | `activity_record` 保留，被删提醒对应的 `reminder_id` 同步置为 `NULL`，**禁止**留下指向已删提醒的悬空 `reminder_id` |
+| `activity_record.completed_at` / `duration_seconds` / `exercise_id` / `exercise_title` 等 | 保留原值 | 活动记录及其统计不丢失，仍计入已完成次数与休息达标率 |
+
+**核心结果（`SourceCode/db/schema.sql` 已按此定义）：**
+
+- 删除 `study_session` 后：`study_session` 行数为 0；该会话的 `reminder_log` 行数为 0；关联的 `activity_record` 仍保留且行数不变，其 `session_id = NULL` 且 `reminder_id = NULL`。
+- 活动记录保留 `completed_at`（非空）时，仍计入 `DailyStats.completedBreakCount` 与 `breakCompletionRate` 分子；被删会话的专注时长不再计入 `focusSeconds`，被级联删除提醒的 `skip` / `snooze` 不再计入对应次数。
+- `activity_record.session_id` 与 `activity_record.reminder_id` 均声明为可空（`VARCHAR(64) NULL`），对应 TypeScript / API 字段为 `sessionId: string | null`、`reminderId: string | null`；`UNIQUE (reminder_id)` 在 MySQL 8 与 SQLite 中均允许多个 `NULL` 并存，因此将多条记录置空不会触发唯一键冲突。
+
+**前后端一致规则：**
+
+1. **前端本地存储适配层**：删除会话时必须原子地完成三步并持久化：① 从 `sessions` 移除该会话；② 从 `reminders` 移除所有 `sessionId === 被删会话 id` 的提醒；③ 遍历 `activities`，凡是 `sessionId === 被删会话 id` **或** `reminderId` 属于上述被删提醒 id 的记录，同时写入 `sessionId: null`、`reminderId: null` 并更新 `updatedAt`。禁止只把 `sessionId` 置空而保留指向已删提醒的 `reminderId`。
+2. **删除单条提醒**：若界面或接口支持删除单条提醒日志，同样必须将引用该提醒的 `activity_record.reminderId` 置为 `null`（`sessionId` 保持不变），活动记录与完成统计保留。
+3. **后端与数据库**：外键约束自动完成上述级联删除与置空；`DELETE /api/v1/sessions/{id}` 与 `DELETE /api/v1/reminders/{id}` 均返回 `204`（幂等），调用方按同一语义刷新本地列表与看板。
+4. **读接口与统计**：接口返回的活动记录允许 `sessionId: null`、`reminderId: null`；列表接口按可空字段正常展示；统计以 `completed_at IS NOT NULL` 判断是否完成，不因关联字段置空而丢失完成次数。
 
 ---
 
@@ -192,7 +216,13 @@ exercise_item (1) ── (N) activity_record
 
 #### DELETE `/api/v1/sessions/{id}`
 
-删除会话用于纠错，返回 `204`（幂等：不存在也返回 `204`）。数据库级联删除该会话的 `reminder_log`（其中的跳过 / 延后统计随之移除）；关联的 `activity_record` 保留且 `sessionId` 置为 `null`。如需同时修正完成记录，请另行修改或删除对应活动记录。
+删除会话用于纠错，返回 `204`（幂等：不存在也返回 `204`）。数据库外键与前端本地存储适配层必须保持一致的删除语义（详见 §2.4）：
+
+- 级联删除该会话关联的 `reminder_log`（其中的跳过 / 延后统计随之移除）；
+- 保留关联的 `activity_record` 及其 `completedAt`、`durationSeconds` 等统计字段（已完成休息次数与达标率分子不变）；
+- 将受影响活动记录的 `sessionId` 与 `reminderId` **同步置为 `null`**，杜绝残留指向已删会话或已删提醒的悬空引用。
+
+如需同时修正完成记录，请另行修改或删除对应活动记录。
 
 ### 3.5 提醒日志
 
@@ -223,6 +253,10 @@ exercise_item (1) ── (N) activity_record
   "respondedAt": "2026-12-17T12:00:15.000Z"
 }
 ```
+
+#### DELETE `/api/v1/reminders/{id}`
+
+删除单条提醒日志用于纠错，返回 `204`（幂等：不存在也返回 `204`）。引用该提醒的 `activity_record` 保留且其 `reminderId` 置为 `null`（`sessionId` 保持不变），完成次数与活动记录不丢失；语义与数据库外键 `ON DELETE SET NULL` 及 §2.4 一致。
 
 ### 3.6 活动记录
 
@@ -372,7 +406,7 @@ exercise_item (1) ── (N) activity_record
 | `date` | 派生 | UTC+8 自然日，`YYYY-MM-DD` |
 | `focusSeconds` | `study_session` | 当日 `ended_at` 落在该自然日、`status IN ('completed','ended')` 且 `elapsed_focus_seconds > 0` 的会话 `elapsed_focus_seconds` 之和；`idle` / `running` / `paused` 不计入 |
 | `focusSessionCount` | `study_session` | 上述会话的条数 |
-| `completedBreakCount` | `activity_record` | 当日 `completed_at` 落在该自然日且 `completed_at IS NOT NULL` 的活动记录条数（由提醒「接受」后完成微运动产生） |
+| `completedBreakCount` | `activity_record` | 当日 `completed_at` 落在该自然日且 `completed_at IS NOT NULL` 的活动记录条数（由提醒「接受」后完成微运动产生；删除会话或提醒后保留下来的记录即使 `session_id` / `reminder_id` 为 `NULL` 仍计入） |
 | `skippedBreakCount` | `reminder_log` | 当日 `triggered_at` 落在该自然日且 `action = 'skip'` 的记录条数 |
 | `snoozedBreakCount` | `reminder_log` | 当日 `triggered_at` 落在该自然日且 `action = 'snooze'` 的记录条数（仅展示，不计入达标率分母） |
 | `breakCompletionRate` | 派生 | 见下方公式；`0~1` 小数（界面乘以 100 并保留 1 位小数显示为百分比）；分母为 0 时为 `null` |
@@ -392,6 +426,7 @@ exercise_item (1) ── (N) activity_record
 - **整体空态**：当所选区间内所有日期都满足 `focusSeconds = 0` 且 `completedBreakCount + skippedBreakCount + snoozedBreakCount = 0` 时，看板趋势图显示空数据状态提示（如「暂无记录」），不绘制全 0 假趋势线；单个日期为 0 而区间内其他日期有数据时，仍按连续日期正常绘制。
 - 看板上的「今日专注」= 当日 `focusSeconds`；「累计完成休息」= 区间 `ΣcompletedBreakCount`；「总体达标率」按上述区间公式计算，分母为 0 时同样显示「暂无数据」。
 - 所有看板指标必须由明细实时派生，修改或删除活动记录后立即联动重算，不存在独立统计缓存表。
+- 删除专注会话或提醒后保留的活动记录不受关联字段置空影响：只要 `completed_at IS NOT NULL` 仍计入 `completedBreakCount` 与达标率分子（详见 §2.4）。
 
 ### 4.3 数据库列、接口字段与 TypeScript 字段一一对应表
 
@@ -402,10 +437,10 @@ exercise_item (1) ── (N) activity_record
 | `user` ↔ `User` | `id` → `id`；`display_name` → `displayName`；`created_at` → `createdAt`；`updated_at` → `updatedAt` |
 | `user_setting` ↔ `UserSetting` | `user_id` → `userId`；`normal_focus_minutes` → `normalFocusMinutes`；`normal_snooze_minutes` → `normalSnoozeMinutes`；`demo_focus_seconds` → `demoFocusSeconds`；`demo_snooze_seconds` → `demoSnoozeSeconds`；`reminder_enabled` → `reminderEnabled`；`sound_enabled` → `soundEnabled`；`updated_at` → `updatedAt` |
 | `exercise_item` ↔ `ExerciseItem` | `id` → `id`；`title` → `title`；`category` → `category`；`duration_seconds` → `durationSeconds`；`demo_duration_seconds` → `demoDurationSeconds`；`scene_tip` → `sceneTip`；`steps_json`（JSON 文本） → `steps`（`string[]`）；`benefit` → `benefit`；`is_built_in` → `isBuiltIn` |
-| `study_session` ↔ `StudySession` | `id` → `id`；`user_id` → `userId`；`source` → `source`；`status` → `status`；`planned_focus_seconds` → `plannedFocusSeconds`；`elapsed_focus_seconds` → `elapsedFocusSeconds`；`started_at` → `startedAt`；`ended_at` → `endedAt`；`created_at` → `createdAt`；`updated_at` → `updatedAt` |
+| `study_session` ↔ `StudySession` | `id` → `id`；`user_id` → `userId`；`source` → `source`；`status` → `status`；`planned_focus_seconds` → `plannedFocusSeconds`；`elapsed_focus_seconds` → `elapsedFocusSeconds`；`started_at`（可空） → `startedAt: string \| null`；`ended_at`（可空） → `endedAt: string \| null`；`created_at` → `createdAt`；`updated_at` → `updatedAt` |
 | `reminder_log` ↔ `ReminderLog` | `id` → `id`；`user_id` → `userId`；`session_id` → `sessionId`；`source` → `source`；`round_no` → `roundNo`；`attempt_no` → `attemptNo`；`action` → `action`；`triggered_at` → `triggeredAt`；`responded_at` → `respondedAt`；`created_at` → `createdAt` |
-| `activity_record` ↔ `ActivityRecord` | `id` → `id`；`user_id` → `userId`；`source` → `source`；`session_id` → `sessionId`；`reminder_id` → `reminderId`；`exercise_id` → `exerciseId`；`exercise_title` → `exerciseTitle`；`started_at` → `startedAt`；`completed_at` → `completedAt`；`duration_seconds` → `durationSeconds`；`created_at` → `createdAt`；`updated_at` → `updatedAt` |
-| `user_feedback` ↔ `UserFeedback` | `id` → `id`；`user_id` → `userId`；`source` → `source`；`rating` → `rating`；`content` → `content`；`created_at` → `createdAt` |
+| `activity_record` ↔ `ActivityRecord` | `id` → `id`；`user_id` → `userId`；`source` → `source`；`session_id`（可空） → `sessionId: string \| null`；`reminder_id`（可空） → `reminderId: string \| null`；`exercise_id` → `exerciseId`；`exercise_title` → `exerciseTitle`；`started_at` → `startedAt`；`completed_at`（可空） → `completedAt: string \| null`；`duration_seconds` → `durationSeconds`；`created_at` → `createdAt`；`updated_at` → `updatedAt` |
+| `user_feedback` ↔ `UserFeedback` | `id` → `id`；`user_id`（可空） → `userId: string \| null`；`source` → `source`；`rating`（可空） → `rating: number \| null`；`content` → `content`；`created_at` → `createdAt` |
 | 派生 | `DailyStats`：`date`、`focusSeconds`、`focusSessionCount`、`completedBreakCount`、`skippedBreakCount`、`snoozedBreakCount`、`breakCompletionRate` |
 
 ---

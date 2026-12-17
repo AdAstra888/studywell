@@ -17,6 +17,17 @@
 --      - reminder_log: UNIQUE (session_id, round_no, attempt_no)
 --      - activity_record: UNIQUE (reminder_id)（同一提醒最多生成一条完成记录；
 --        数据库对 NULL 不去重，预留无提醒来源的活动记录）
+--   6. 删除级联语义（与 docs/spec/data-and-api.md §2.4 一致）：
+--      - reminder_log.session_id -> study_session(id) ON DELETE CASCADE：
+--        删除专注会话时，其提醒日志一并删除；
+--      - activity_record.session_id -> study_session(id) ON DELETE SET NULL；
+--      - activity_record.reminder_id -> reminder_log(id) ON DELETE SET NULL：
+--        删除专注会话（或单条提醒）时保留活动记录，并将受影响活动记录的
+--        session_id 与 reminder_id 同步置为 NULL，杜绝指向已删会话/提醒的
+--        悬空引用；
+--      - activity_record.session_id 与 reminder_id 均允许 NULL；UNIQUE
+--        (reminder_id) 在 MySQL 8 与 SQLite 中均允许多个 NULL 并存，置空不会
+--        引发唯一键冲突。
 -- ============================================================
 
 -- 1. 用户表
@@ -87,6 +98,7 @@ CREATE TABLE IF NOT EXISTS `study_session` (
 
 -- 5. 提醒日志表
 -- round_no 表示第几轮休息提醒；同一轮延后重提醒时 attempt_no 递增。
+-- 删除语义：session_id 外键为 ON DELETE CASCADE，删除专注会话时级联清理其提醒日志。
 CREATE TABLE IF NOT EXISTS `reminder_log` (
   `id` VARCHAR(64) NOT NULL,
   `user_id` VARCHAR(64) NOT NULL,
@@ -113,6 +125,8 @@ CREATE TABLE IF NOT EXISTS `reminder_log` (
 
 -- 6. 活动记录表（微运动完成记录；由提醒「接受」后完成产生）
 -- uk_activity_reminder 保证同一条提醒最多生成一条完成记录，防止连点重复记账。
+-- 删除语义：session_id 与 reminder_id 两个外键均为 ON DELETE SET NULL（两列均可空）。
+-- 删除专注会话或提醒日志时保留活动记录及其统计，并将关联的 session_id、reminder_id 同步置为 NULL。
 CREATE TABLE IF NOT EXISTS `activity_record` (
   `id` VARCHAR(64) NOT NULL,
   `user_id` VARCHAR(64) NOT NULL,
