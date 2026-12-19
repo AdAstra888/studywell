@@ -1,10 +1,10 @@
 # StudyWell（学憩）第二阶段运行与测试指南
 
-> 文档状态：第二阶段第一次返工（测试断言/回归修正与文档更新，最终验收待新修复集成提交）。
+> 文档状态：第二阶段第一次返工验证完成（基于最新集成提交 `9a0e2dc5a434688f6fe7ba111cbf5105a597320c` 干净检出实跑通过；本次收尾文档提交待合入锁定最终集成 SHA 后做最后只读复跑留档）。
 >
-> 当前集成基线：`feat/v2-fullstack` @ `9ba75686bf3b857d9dbdabafc517cf3271ad26ca`；测试分支基线：`feat/v2-tests` @ `060a414e1d6da14b7e22380d37a858d102284760`；真实 HTTP 用例提交：`6d5ffea6732378911ecfe18b9d788d16fd6f17d0`；应用里程碑：`ba5e1941531999099251abea70227626c629fa15`；新实现修复集成 SHA 待提供后代入下述干净检出流程复跑。
+> 当前集成验证提交：`feat/v2-fullstack` @ `9a0e2dc5a434688f6fe7ba111cbf5105a597320c`；测试分支提交（已合入）：`feat/v2-tests` @ `fe9556b1d4270486e7fd7e23cff5353f941621d0`；真实 HTTP 用例提交：`6d5ffea6732378911ecfe18b9d788d16fd6f17d0`；应用里程碑：`ba5e1941531999099251abea70227626c629fa15`；旧基线 `9ba75686bf3b857d9dbdabafc517cf3271ad26ca`（缺陷④失败历史保留在报告中）。
 >
-> 当前验证结果（返工阶段）：SQLite 子集在新环境仅安装测试依赖实跑 **37 passed**（`5.29s`）；更新后共 54 项测试在旧集成基线 9ba75686 临时组合验证为 **52 passed / 2 failed / 0 skipped**（失败均对应普通学生 demo 重置共用偏好缺陷④，待新修复集成复跑，**不得把旧 52 passed 当成返工后最终通过**）。详见 [`docs/v2/test-report.md`](test-report.md) 与 [`docs/v2/api-acceptance-matrix.md`](api-acceptance-matrix.md)。
+> 当前验证结果（集成 `9a0e2dc5` 干净检出，不叠加外部测试文件）：实跑 A 仅装 `tests/requirements-test.txt` 运行 SQLite 子集 **37 passed in 5.17s**（exit 0，0 skipped，未安装 fastapi/uvicorn）；实跑 B 同时安装两套依赖执行全套 **54 passed in 47.95s**（exit 0，54 passed / 0 failed / 0 skipped：37 SQLite + 17 HTTP）。详见 [`docs/v2/test-report.md`](test-report.md) 与 [`docs/v2/api-acceptance-matrix.md`](api-acceptance-matrix.md)。
 >
 > 适用对象：需要运行 StudyWell（学憩）原型或全栈版、执行独立验收测试的开发与测试人员
 >
@@ -63,7 +63,7 @@ npm run preview  # 本地预览生产构建（访问 /studywell/）
 
 ## 三、全栈版启动与运行
 
-> 说明：以下启动方式、依赖、临时数据库与接口约定已与全栈实现对齐；当前集成基线为 `9ba75686bf3b857d9dbdabafc517cf3271ad26ca`（新实现修复集成 SHA 待提供）。体验完整服务请使用最新集成提交，按第 5 节干净检出流程运行；当前 `feat/v2-tests` 分支本身不含实现代码。
+> 说明：以下启动方式、依赖、临时数据库与接口约定已与全栈实现对齐，并已按集成提交 `9a0e2dc5a434688f6fe7ba111cbf5105a597320c` 完成干净检出实跑（54 passed / 0 failed / 0 skipped）。体验完整服务请使用最新集成提交，按第 5 节干净检出流程运行；当前 `feat/v2-tests` 分支本身不含实现代码。
 
 ### 3.1 入口、启动与端口
 
@@ -128,13 +128,13 @@ npm run preview  # 本地预览生产构建（访问 /studywell/）
 | 项目 | 内容 |
 | :--- | :--- |
 | 应用里程碑提交 | `feat/v2-fullstack` @ `ba5e1941531999099251abea70227626c629fa15`（历史里程碑） |
-| 测试分支基线提交 | `feat/v2-tests` @ `060a414e1d6da14b7e22380d37a858d102284760`（本次返工测试/文档提交在其后） |
+| 测试分支提交（已合入本次集成） | `feat/v2-tests` @ `fe9556b1d4270486e7fd7e23cff5353f941621d0` |
 | 真实 HTTP 用例提交 | `6d5ffea6732378911ecfe18b9d788d16fd6f17d0` |
-| 当前集成基线 | `feat/v2-fullstack` @ `9ba75686bf3b857d9dbdabafc517cf3271ad26ca` |
-| 新实现修复集成提交 | 待提供后代入第 5 节干净检出流程复跑，不在此编造 SHA |
-| 返工阶段 SQLite 子集（仅测试依赖新环境） | `37 passed in 5.29s`（见 4.3） |
-| 返工阶段基线 9ba75686 临时组合（更新后 54 项测试） | `2 failed, 52 passed in 43.11s`（0 skipped，缺陷④；仅用于基线差异定位，不是最终通过） |
-| 干净集成复跑 | 最终验收以最新修复集成提交干净检出（不叠加外部测试文件）全套结果为准，待新集成 SHA 到达后回填 |
+| 当前集成验证提交 | `feat/v2-fullstack` @ `9a0e2dc5a434688f6fe7ba111cbf5105a597320c` |
+| 旧基线提交（缺陷④失败历史） | `feat/v2-fullstack` @ `9ba75686bf3b857d9dbdabafc517cf3271ad26ca` |
+| 干净集成复跑 A（仅测试依赖 SQLite 子集） | `37 passed in 5.17s`（exit 0，0 skipped，见 4.2） |
+| 干净集成复跑 B（两套依赖完整套件） | `54 passed in 47.95s`（exit 0，54 passed / 0 failed / 0 skipped：37 SQLite + 17 HTTP，见 4.3） |
+| 历史失败证据（保留不覆盖） | 首轮 51 passed/1 failed → 52 passed；旧基线 9ba75686 临时组合更新后测试 `2 failed, 52 passed in 43.11s`（缺陷④） |
 | 完整证据 | [`docs/v2/test-report.md`](test-report.md) 与 [`docs/v2/api-acceptance-matrix.md`](api-acceptance-matrix.md) |
 
 ---
@@ -174,12 +174,14 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 
 macOS / Linux（同等步骤替换虚拟环境路径与 `python3`；命令中的测试文件列表相同）。
 
-**实测输出（2026-12-19，新临时 venv 仅装 `pytest>=8.0`/`httpx>=0.27`，确认未安装 `fastapi`/`uvicorn`）：**
+**实测输出（2026-12-19，集成提交 `9a0e2dc5` 干净检出；新临时 venv 仅装 `pytest>=8.0`/`httpx>=0.27`，确认未安装 `fastapi`/`uvicorn`）：**
 
 ```text
 .....................................                                    [100%]
-37 passed in 5.29s
+37 passed in 5.17s
 ```
+
+退出码 0，37 passed / 0 failed / 0 skipped。
 
 ### 4.3 场景 B：运行完整测试套件（需同时安装应用依赖）
 
@@ -191,7 +193,7 @@ New-Item -ItemType Directory -Path $runDir | Out-Null
 git init $runDir
 git -C $runDir remote add origin https://github.com/AdAstra888/studywell.git
 git -C $runDir -c http.sslBackend=openssl fetch origin feat/v2-fullstack
-$integrationSha = "9ba75686bf3b857d9dbdabafc517cf3271ad26ca"   # 新修复集成提交提供后替换为最新 SHA
+$integrationSha = "9a0e2dc5a434688f6fe7ba111cbf5105a597320c"   # 最终锁定集成 SHA 提供后替换
 git -C $runDir checkout $integrationSha
 if ((git -C $runDir rev-parse HEAD).Trim() -ne $integrationSha) { throw "集成提交不一致" }
 $venv = "$runDir-venv"
@@ -206,15 +208,21 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 **当前实际验证记录（2026-12-19）：**
 
 ```text
-基线 9ba75686 干净检出（提交内旧测试）：52 passed in 37.56s
-更新后 54 项测试在基线 9ba75686 的临时组合验证（仅用于基线差异定位，不修改实现、不叠加到最终验收）：2 failed, 52 passed in 43.11s
-失败用例：
+集成提交 9a0e2dc5a434688f6fe7ba111cbf5105a597320c 干净检出（不叠加外部测试文件）：
+......................................................                   [100%]
+54 passed in 47.95s
+退出码 PYTEST_EXIT=0；54 passed / 0 failed / 0 skipped（37 项 SQLite + 17 项真实 HTTP）
+
+历史证据（保留不覆盖；旧测试/旧基线仅用于对比）：
+- 首轮旧测试：51 passed, 1 failed in 37.57s → 修正测试假设 → 52 passed
+- 旧基线 9ba75686 临时组合（更新后 54 项测试）：2 failed, 52 passed in 43.11s
+  失败用例：
 - test_phase2_reset_persistence.py::test_reset_demo_and_normal_isolation_and_validation
 - test_phase2_reset_persistence.py::test_normal_student_demo_clear_and_reseed_preserve_normal_and_shared_preferences
-失败断言：普通学生 demo+reseed 后 reminderEnabled 应为 False、实际为 True（缺陷④）。
+  失败断言：普通学生 demo+reseed 后 reminderEnabled 应为 False、实际为 True（缺陷④，新集成已修复）。
 ```
 
-> 当前尚未取得新修复集成提交 SHA，因此**不得**把旧 52 passed 或旧基线失败当作返工后最终通过；待新集成提交提供后按上述命令干净检出复跑全套，按真实结果更新 test-report 与验收矩阵。
+> 本次收尾文档提交待合入锁定最终集成 SHA 后，按上述命令在最终 SHA 上做最后只读复跑并留档。
 
 运行环境为 Windows / Python 3.14.2 / pytest 9.2.0 / httpx 0.29.0 / FastAPI 0.168.3 / uvicorn 0.58.0 / PyJWT 2.15.1 / bcrypt 5.1.0。若希望连 `.pytest_cache` 也不在仓库目录生成，可追加 `-p no:cacheprovider`（或运行后删除 `.pytest_cache`）。测试数据库全部位于 pytest 的 `tmp_path` 或仓库外临时目录，运行后 `git status` 不应出现数据库文件。
 
@@ -222,7 +230,7 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 
 ## 五、第二阶段独立测试指南（真实 HTTP 接口 + 真实 SQLite 临时库）
 
-> 第二阶段用例位于 `SourceCode/backend/tests/test_phase2_*.py`（共享支撑 `phase2_support.py`），覆盖验收矩阵 M-01 ~ M-12。返工后真实 HTTP 用例共 17 项（原 15 项 + 新增 2 项回归）。最终验收必须基于最新修复集成提交干净检出（不叠加外部测试文件）复跑全套；当前基线 9ba75686 + 更新测试的临时组合结果为 2 failed / 52 passed，待新集成 SHA 到达后更新最终结果。
+> 第二阶段用例位于 `SourceCode/backend/tests/test_phase2_*.py`（共享支撑 `phase2_support.py`），覆盖验收矩阵 M-01 ~ M-12。返工后真实 HTTP 用例共 17 项（原 15 项 + 新增 2 项回归）。已在集成提交 `9a0e2dc5a434688f6fe7ba111cbf5105a597320c` 干净检出（不叠加外部测试文件）实跑全套 **54 passed / 0 failed / 0 skipped**（47.95s）。浏览器/脚本路径边界见验收矩阵 3.3，不因 pytest 通过而写成通过。
 
 ### 5.1 基本原则
 
@@ -241,7 +249,7 @@ New-Item -ItemType Directory -Path $runDir | Out-Null
 git init $runDir
 git -C $runDir remote add origin https://github.com/AdAstra888/studywell.git
 git -C $runDir -c http.sslBackend=openssl fetch origin feat/v2-fullstack
-$integrationSha = "9ba75686bf3b857d9dbdabafc517cf3271ad26ca"   # 新修复集成提交提供后替换为最新 SHA
+$integrationSha = "9a0e2dc5a434688f6fe7ba111cbf5105a597320c"   # 最终锁定集成 SHA 提供后替换
 git -C $runDir checkout $integrationSha
 if ((git -C $runDir rev-parse HEAD).Trim() -ne $integrationSha) { throw "集成提交不一致" }
 
@@ -276,14 +284,15 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
    ```
 
    只跑第二阶段用例可追加 `-k phase2`；只跑第一阶段 SQLite 子集见第 4.2 节；若希望不生成 `.pytest_cache` 可追加 `-p no:cacheprovider`。
-2. 当前基线 9ba75686 干净检出（提交内旧测试）实跑完整输出为 `52 passed in 37.56s`；更新后 54 项测试在基线 9ba75686 临时组合验证输出为 `2 failed, 52 passed in 43.11s`（失败为缺陷④，见 4.3）。新修复集成提交提供后，按 5.2 干净检出复跑并回填最终通过/失败计数，不在文档中预填未跑结果。
+2. 集成提交 `9a0e2dc5` 干净检出实跑完整输出为 `54 passed in 47.95s`（exit 0，54 passed / 0 failed / 0 skipped）；SQLite 子集实跑为 `37 passed in 5.17s`（exit 0，0 skipped）。历史旧基线 `9ba75686` 临时组合的 `2 failed, 52 passed in 43.11s`（缺陷④）作为修复前失败证据保留在 test-report §1.3。
 3. 用例清单与验收矩阵对应关系：认证/游客/权限（`test_phase2_auth_and_guest.py`）、管理员动作库与反馈（`test_phase2_admin_and_feedback.py`）、设置/专注流程/统计/幂等（`test_phase2_business_flows.py`）、纠错与统计重算（`test_phase2_corrections_stats.py`）、重置隔离/设置语义回归/跨会话空态与重启持久化（`test_phase2_reset_persistence.py`）。在集成提交或叠加了全栈实现的检出中，所有第二阶段用例都应实际执行（输出中不应出现这些用例的 `skipped`）；若当前检出缺少 `SourceCode/backend/app/main.py`，夹具会显式跳过并给出原因，跳过不计为通过。
 4. 保存完整命令与原始输出（含通过/失败数量与失败堆栈）；若存在失败，保留失败用例并在验收矩阵中如实标记「未通过」，记录缺陷现象与原始（脱敏）输出，不调整断言掩盖问题。完整结果与证据见 [`docs/v2/test-report.md`](test-report.md)。
 
 ### 5.4 重启持久化与跨会话空态测试方法
 
 1. 用例 `test_phase2_reset_persistence.py::test_restart_persists_sqlite_data_and_cleared_state`：首次启动后写入设置、会话、提醒、活动记录与反馈并执行 `demo+clear`；停止 `uvicorn` 子进程后用**同一临时 SQLite 文件路径**、**同一 `STUDYWELL_JWT_SECRET`**、同一随机管理员凭据重启新进程，验证旧 Token、重新登录、管理员登录、数据与统计保持，清空后的 demo 仍为空；重启后第二个学生旧 Token/重新登录跨用户读写 403、独立游客会话访问学生数据 401。
-2. 新增用例 `test_phase2_reset_persistence.py::test_cleared_demo_stays_empty_across_restart_and_fresh_login_until_explicit_reseed`：学生显式 `demo+clear` → 同一临时 SQLite 重启新进程 → 全新 HTTP 客户端（无旧 Cookie/Token）登录并跨会话重复登录，验证 sessions/reminders/activities 不复活、stats 为 0 与 `null` 空态、登录不自动触发 `data/reset` 或示例播种；同时验证从未初始化学生登录不自动播种；只有显式 `data/reset(demo+reseed)` 才恢复 10 会话/11 提醒/6 活动与整体达标率 66.7%。该用例仅覆盖 API 层，③ 前端新浏览器自动 POST reset 路径需浏览器独立验收。
+2. 用例 `test_phase2_reset_persistence.py::test_cleared_demo_stays_empty_across_restart_and_fresh_login_until_explicit_reseed`：学生显式 `demo+clear` → 同一临时 SQLite 重启新进程 → 全新 HTTP 客户端（无旧 Cookie/Token）登录并跨会话重复登录，验证 sessions/reminders/activities 不复活、stats 为 0 与 `null` 空态、登录不自动触发 `data/reset` 或示例播种；同时验证从未初始化学生登录不自动播种；只有显式 `data/reset(demo+reseed)` 才恢复 10 会话/11 提醒/6 活动与整体达标率 66.7%。该用例仅覆盖 API 层，③ 前端新浏览器自动 POST reset 路径需浏览器独立验收。
+   新契约同时新增 `GET /api/v1/users/{userId}/demo-state`（返回 `demoDataState=uninitialized|seeded|cleared`）与 `/studywell/` HTML 的 `studywell-runtime=backend` meta；本轮补充冒烟观察到对应取值，但未纳入 pytest 自动化，浏览器消费路径仍属独立验收。
 3. 手动验证真实服务启动/重启时，可参考以下流程（所有凭据运行时随机生成，不写入仓库）：
 
    ```powershell
@@ -316,4 +325,4 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 4. **只装测试依赖却运行整个测试目录报缺 fastapi/uvicorn**：请按第 4 节区分两种场景——仅跑 SQLite 子集（4.2，只装 `tests/requirements-test.txt`）或完整套件（4.3，同时安装 `backend/requirements.txt` 与 `tests/requirements-test.txt`）。
 5. **测试产物污染仓库**：第一阶段测试数据库只写入 pytest `tmp_path`；若生成了 `.pytest_cache`，可加 `-p no:cacheprovider` 或运行后清理。第二阶段务必使用临时目录中的 SQLite 文件，结束后删除临时目录并检查 `git status`。
 6. **第二阶段用例显示 skipped**：说明当前检出缺少 `SourceCode/backend/app/main.py`（未在集成提交或未包含全栈实现），不是通过；请在最新集成提交干净检出后重新运行，确认这些用例实际执行并通过/失败。
-7. **返工新增回归与旧基线差异**：更新后 54 项测试在旧集成 9ba75686 临时组合上为 2 failed / 52 passed（均为缺陷④：普通学生 demo 重置共用开关被置 true）；该失败用于证明回归有效，不代表最终结果；待新修复集成提交干净检出复跑后按真实结果更新文档。
+7. **返工新增回归与修复验证**：更新后 54 项测试在旧集成 9ba75686 临时组合上为 2 failed / 52 passed（均为缺陷④：普通学生 demo 重置共用开关被置 true），作为修复前失败证据保留；在新集成 9a0e2dc5 干净检出上全套 54 passed / 0 failed / 0 skipped，修复已验证。浏览器/脚本路径 ①~⑤ 仍需独立验收，详见验收矩阵 3.3。
