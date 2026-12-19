@@ -9,9 +9,12 @@
 from __future__ import annotations
 
 import sqlite3
+import secrets
 from pathlib import Path
 
 import pytest
+
+from phase2_support import ServerHandle, resolve_backend_dir
 
 # tests 目录位于 <repo>/SourceCode/backend/tests，parents[3] 即仓库根目录。
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -57,3 +60,41 @@ def conn(db_file: Path, schema_sql: str):
         yield connection
     finally:
         connection.close()
+
+
+@pytest.fixture()
+def phase2_server(tmp_path: Path):
+    """启动真实全栈服务（uvicorn + 临时 SQLite）。
+
+    当前仅含第一阶段的检出不含 SourceCode/backend/app/main.py，此时显式跳过并注明
+    原因；待叠加 feat/v2-fullstack 明确提交后运行，跳过不计为通过。
+    """
+    backend_dir = resolve_backend_dir()
+    if backend_dir is None:
+        pytest.skip(
+            "未找到全栈实现 SourceCode/backend/app/main.py；第二阶段真实接口用例"
+            "待 feat/v2-fullstack 明确 commit 叠加后实跑，未实跑前不视为通过"
+        )
+
+    frontend_dist = tmp_path / "frontend_dist"
+    frontend_dist.mkdir()
+    (frontend_dist / "index.html").write_text(
+        "<!doctype html><html><head><title>StudyWell Phase2 Fixture</title></head>"
+        "<body>StudyWell frontend fixture</body></html>",
+        encoding="utf-8",
+    )
+
+    server = ServerHandle(
+        backend_dir=backend_dir,
+        db_path=tmp_path / "studywell_phase2.sqlite3",
+        jwt_secret=secrets.token_urlsafe(32),
+        admin_username=f"admin_{secrets.token_hex(4)}",
+        admin_password="AdminPass_" + secrets.token_hex(6),
+        frontend_dist=frontend_dist,
+        log_dir=tmp_path,
+    )
+    server.start()
+    try:
+        yield server
+    finally:
+        server.stop()
