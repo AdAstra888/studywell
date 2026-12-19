@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Timer,
@@ -9,11 +9,18 @@ import {
   RotateCcw,
   Sparkles,
   Leaf,
+  Shield,
+  LogIn,
+  LogOut,
+  AlertTriangle,
+  RefreshCw,
+  Database,
 } from 'lucide-vue-next'
 import { useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
 import ReminderToastCard from '@/components/ReminderToastCard.vue'
 import ExerciseGuideModal from '@/components/ExerciseGuideModal.vue'
+import AuthModal from '@/components/AuthModal.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
 
 const route = useRoute()
@@ -21,18 +28,39 @@ const router = useRouter()
 const store = useStudyWellStore()
 const { showToast } = useToast()
 
-const navItems = [
+const authModalOpen = ref(false)
+const retrying = ref(false)
+
+const baseNavItems = [
   { path: '/', name: 'focus', label: '专注计时', shortLabel: '专注', icon: Timer },
   { path: '/exercises', name: 'exercises', label: '微运动指导', shortLabel: '微运动', icon: Activity },
   { path: '/records', name: 'records', label: '记录与看板', shortLabel: '看板', icon: BarChart3 },
   { path: '/settings', name: 'settings', label: '模式与设置', shortLabel: '设置', icon: Settings2 },
 ]
 
+const navItems = computed(() => {
+  if (store.backendAvailable.value && store.isAdmin.value) {
+    return [
+      ...baseNavItems,
+      { path: '/admin', name: 'admin', label: '管理后台', shortLabel: '管理', icon: Shield },
+    ]
+  }
+  return baseNavItems
+})
+
 const currentName = computed(() => String(route.name ?? 'focus'))
 
-const handleToggleMode = (target: 'demo' | 'normal') => {
+const persistenceModeLabel = computed(() => {
+  if (!store.backendChecked.value) return ''
+  return store.backendAvailable.value
+    ? '后端持久化模式（数据实时保存到服务端数据库）'
+    : '纯前端静态模式（仅保存在当前浏览器）'
+})
+
+const handleToggleMode = async (target: 'demo' | 'normal') => {
   if (store.mode.value === target) return
-  store.setMode(target)
+  await store.setMode(target)
+  if (store.backendAvailable.value && store.backendDisconnected.value) return
   showToast(
     target === 'demo'
       ? `已切换至「演示模式」：专注 ${store.settings.value.demoFocusSeconds} 秒 / 延后 ${store.settings.value.demoSnoozeSeconds} 秒 / 微运动 5 秒`
@@ -41,9 +69,34 @@ const handleToggleMode = (target: 'demo' | 'normal') => {
   )
 }
 
-const handleQuickResetDemo = () => {
-  store.resetDemoDataOnly()
-  showToast('已一键重置演示示例数据（恢复 66.7% 基准，正常模式数据不受影响）', 'success')
+const handleQuickResetDemo = async () => {
+  const ok = await store.resetDemoDataOnly()
+  if (ok) {
+    showToast('已一键重置演示示例数据（恢复 66.7% 基准，正常模式数据不受影响）', 'success')
+  }
+}
+
+const handleLogout = async () => {
+  await store.logoutAccount()
+  if (route.name === 'admin') {
+    await router.push('/')
+  }
+  showToast('已退出登录，当前为访客模式', 'info')
+}
+
+const handleRetryConnection = async () => {
+  if (retrying.value) return
+  retrying.value = true
+  try {
+    const ok = await store.retryBackendConnection()
+    if (ok) {
+      showToast('已恢复与本地服务的连接，数据已重新同步', 'success')
+    } else {
+      showToast('服务暂不可用，请确认本地服务已启动后再试', 'error', 4000)
+    }
+  } finally {
+    retrying.value = false
+  }
 }
 </script>
 
@@ -51,7 +104,7 @@ const handleQuickResetDemo = () => {
   <div class="min-h-screen w-full overflow-x-hidden bg-[#f5f7f5] text-slate-800">
     <!-- Top Header -->
     <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5 sm:py-3">
         <!-- Brand -->
         <button
           type="button"
@@ -68,17 +121,18 @@ const handleQuickResetDemo = () => {
                 学憩
               </span>
             </div>
-            <p class="hidden text-[11px] text-slate-500 sm:block">大学生自习健康管理系统 · 原型 V1</p>
+            <p class="hidden text-[11px] text-slate-500 sm:block">大学生自习健康管理系统</p>
           </div>
         </button>
 
         <!-- Desktop Navigation -->
-        <nav class="hidden items-center gap-1 rounded-2xl bg-slate-100/80 p-1 md:flex" aria-label="主导航">
+        <nav class="hidden items-center gap-0.5 rounded-2xl bg-slate-100/80 p-1 md:flex" aria-label="主导航">
           <router-link
             v-for="item in navItems"
             :key="item.path"
             :to="item.path"
-            class="flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium transition"
+            :data-testid="`nav-link-${item.name}`"
+            class="flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium whitespace-nowrap transition lg:px-3 lg:text-sm"
             :class="
               currentName === item.name
                 ? 'bg-white text-emerald-800 shadow-xs'
@@ -90,8 +144,8 @@ const handleQuickResetDemo = () => {
           </router-link>
         </nav>
 
-        <!-- Mode Switcher & Quick Reset -->
-        <div class="flex items-center gap-1.5 sm:gap-2">
+        <!-- Mode Switcher, Quick Reset & Account Pill -->
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <div
             data-testid="mode-switcher"
             class="flex items-center rounded-xl border p-0.5 text-xs font-medium"
@@ -104,7 +158,7 @@ const handleQuickResetDemo = () => {
             <button
               type="button"
               data-testid="mode-btn-demo"
-              class="flex items-center gap-1 rounded-lg px-2 py-1 transition sm:px-2.5"
+              class="flex items-center gap-1 rounded-lg px-2 py-1 whitespace-nowrap transition sm:px-2.5"
               :class="
                 store.isDemoMode.value
                   ? 'bg-amber-500 text-white shadow-xs'
@@ -118,7 +172,7 @@ const handleQuickResetDemo = () => {
             <button
               type="button"
               data-testid="mode-btn-normal"
-              class="rounded-lg px-2 py-1 transition sm:px-2.5"
+              class="rounded-lg px-2 py-1 whitespace-nowrap transition sm:px-2.5"
               :class="
                 !store.isDemoMode.value
                   ? 'bg-[#2e7d63] text-white shadow-xs'
@@ -135,29 +189,114 @@ const handleQuickResetDemo = () => {
             type="button"
             data-testid="topbar-reset-demo"
             title="重置示例数据（不影响正常模式）"
-            class="hidden items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 sm:flex"
+            class="hidden items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 xl:flex"
             @click="handleQuickResetDemo"
           >
             <RotateCcw class="h-3.5 w-3.5" />
             <span>重置示例</span>
           </button>
+
+          <!-- Account Pill (shown in Backend Persistence Mode) -->
+          <template v-if="store.backendAvailable.value">
+            <button
+              v-if="!store.authUser.value"
+              type="button"
+              data-testid="topbar-auth-btn"
+              class="flex items-center gap-1 rounded-xl border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-emerald-800 transition hover:bg-emerald-50"
+              @click="authModalOpen = true"
+            >
+              <LogIn class="h-3.5 w-3.5 shrink-0" />
+              <span>登录 / 注册</span>
+            </button>
+
+            <div
+              v-else
+              data-testid="topbar-user-pill"
+              class="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1 text-xs"
+            >
+              <span class="max-w-[84px] truncate font-semibold text-slate-800 sm:max-w-[110px]">
+                {{ store.authUser.value.displayName }}
+              </span>
+              <span
+                class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap"
+                :class="
+                  store.isAdmin.value
+                    ? 'bg-violet-100 text-violet-800'
+                    : 'bg-emerald-100 text-emerald-800'
+                "
+              >
+                {{ store.isAdmin.value ? '管理员' : '学生' }}
+              </span>
+              <button
+                type="button"
+                data-testid="topbar-logout-btn"
+                title="退出登录"
+                class="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-500 transition hover:bg-slate-100 hover:text-rose-600"
+                @click="handleLogout"
+              >
+                <LogOut class="h-3 w-3" />
+                <span>退出</span>
+              </button>
+            </div>
+          </template>
         </div>
       </div>
 
-      <!-- Mode Banner -->
+      <!-- Mode & Persistence Indicator Banner -->
       <div
         v-if="store.isDemoMode.value"
         data-testid="demo-mode-banner"
         class="border-t border-amber-200/70 bg-amber-50/90 px-3 py-1.5 text-center text-[11px] font-medium text-amber-900 sm:text-xs"
       >
-        当前为「演示模式」：全链路时间加速（专注 {{ store.settings.value.demoFocusSeconds }} 秒 · 延后 {{ store.settings.value.demoSnoozeSeconds }} 秒 · 微运动 5 秒），示例数据独立存储
+        <span>
+          当前为「演示模式」：全链路时间加速（专注 {{ store.settings.value.demoFocusSeconds }} 秒 · 延后 {{ store.settings.value.demoSnoozeSeconds }} 秒 · 微运动 5 秒），示例数据独立存储
+        </span>
+        <span
+          v-if="persistenceModeLabel"
+          data-testid="persistence-mode-badge"
+          class="ml-2 inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-amber-200/80"
+        >
+          <Database class="h-3 w-3 text-emerald-700" />
+          {{ persistenceModeLabel }}
+        </span>
       </div>
       <div
         v-else
         data-testid="normal-mode-banner"
         class="border-t border-emerald-200/70 bg-emerald-50/70 px-3 py-1.5 text-center text-[11px] font-medium text-emerald-900 sm:text-xs"
       >
-        当前为「正常模式」：真实时长（专注 {{ store.settings.value.normalFocusMinutes }} 分钟 · 延后 {{ store.settings.value.normalSnoozeMinutes }} 分钟 · 动作真实时长），与示例数据完全隔离
+        <span>
+          当前为「正常模式」：真实时长（专注 {{ store.settings.value.normalFocusMinutes }} 分钟 · 延后 {{ store.settings.value.normalSnoozeMinutes }} 分钟 · 动作真实时长），与示例数据完全隔离
+        </span>
+        <span
+          v-if="persistenceModeLabel"
+          data-testid="persistence-mode-badge"
+          class="ml-2 inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-emerald-200/80"
+        >
+          <Database class="h-3 w-3 text-emerald-700" />
+          {{ persistenceModeLabel }}
+        </span>
+      </div>
+
+      <!-- Backend Disconnected Warning Banner (strictly shown if server becomes unreachable) -->
+      <div
+        v-if="store.backendAvailable.value && store.backendDisconnected.value"
+        data-testid="backend-disconnected-banner"
+        role="alert"
+        class="flex flex-wrap items-center justify-center gap-2 border-t border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+      >
+        <AlertTriangle class="h-4 w-4 shrink-0 text-rose-600" />
+        <span>{{ store.backendErrorMessage.value || '服务暂不可用，本次操作未保存，请检查本地服务是否运行后重试' }}</span>
+        <button
+          type="button"
+          data-testid="btn-retry-backend"
+          :disabled="retrying"
+          class="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+          @click="handleRetryConnection"
+        >
+          <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': retrying }" />
+          重新连接
+        </button>
       </div>
     </header>
 
@@ -171,7 +310,10 @@ const handleQuickResetDemo = () => {
       class="fixed right-0 bottom-0 left-0 z-30 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden"
       aria-label="移动端导航"
     >
-      <div class="grid grid-cols-4 gap-1">
+      <div
+        class="grid gap-1"
+        :class="navItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4'"
+      >
         <router-link
           v-for="item in navItems"
           :key="item.path"
@@ -194,6 +336,13 @@ const handleQuickResetDemo = () => {
 
     <!-- Global Micro-Exercise Guided Modal -->
     <ExerciseGuideModal />
+
+    <!-- Auth Modal -->
+    <AuthModal
+      :open="authModalOpen"
+      @close="authModalOpen = false"
+      @authenticated="(msg) => showToast(msg, 'success')"
+    />
 
     <!-- Global Toasts -->
     <ToastContainer />

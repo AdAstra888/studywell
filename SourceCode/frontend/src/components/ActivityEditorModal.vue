@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import type { ActivityRecord } from '@/types/studywell'
 import {
@@ -7,6 +7,7 @@ import {
   toShanghaiDateKey,
   useStudyWellStore,
 } from '@/store/studywellStore'
+import { SERVICE_UNAVAILABLE_MESSAGE } from '@/api/client'
 
 const props = defineProps<{
   open: boolean
@@ -19,6 +20,8 @@ const emit = defineEmits<{
 }>()
 
 const store = useStudyWellStore()
+const submitting = ref(false)
+const submitError = ref('')
 
 const form = reactive({
   exerciseId: '',
@@ -33,6 +36,8 @@ watch(
   () => [props.open, props.editingRecord] as const,
   ([isOpen, rec]) => {
     if (!isOpen) return
+    submitError.value = ''
+    submitting.value = false
     if (rec) {
       form.exerciseId = rec.exerciseId
       form.exerciseTitle = rec.exerciseTitle
@@ -59,34 +64,52 @@ const handleSelectExercise = () => {
   }
 }
 
-const handleSubmit = () => {
-  const safeDuration = Math.max(1, Math.min(1800, Math.floor(Number(form.durationSeconds) || 20)))
-  const safeTitle = form.exerciseTitle.trim() || '自主微运动'
+const handleSubmit = async () => {
+  if (submitting.value) return
+  submitError.value = ''
+  submitting.value = true
 
-  if (props.editingRecord) {
-    const oldDate = toShanghaiDateKey(props.editingRecord.completedAt ?? props.editingRecord.createdAt)
-    let nextCompletedAt = props.editingRecord.completedAt
-    if (form.completedDate !== oldDate || !nextCompletedAt) {
-      const shanghaiTime = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(11, 19)
-      nextCompletedAt = new Date(`${form.completedDate}T${shanghaiTime}+08:00`).toISOString()
+  try {
+    const safeDuration = Math.max(1, Math.min(1800, Math.floor(Number(form.durationSeconds) || 20)))
+    const safeTitle = form.exerciseTitle.trim() || '自主微运动'
+
+    if (props.editingRecord) {
+      const oldDate = toShanghaiDateKey(
+        props.editingRecord.completedAt ?? props.editingRecord.createdAt
+      )
+      let nextCompletedAt = props.editingRecord.completedAt
+      if (form.completedDate !== oldDate || !nextCompletedAt) {
+        const shanghaiTime = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(11, 19)
+        nextCompletedAt = new Date(`${form.completedDate}T${shanghaiTime}+08:00`).toISOString()
+      }
+      const ok = await store.updateActivityRecord(props.editingRecord.id, {
+        exerciseId: form.exerciseId,
+        exerciseTitle: safeTitle,
+        durationSeconds: safeDuration,
+        completedAt: nextCompletedAt,
+      })
+      if (!ok) {
+        submitError.value = store.backendErrorMessage.value || SERVICE_UNAVAILABLE_MESSAGE
+        return
+      }
+      emit('saved', '活动记录已更新，统计与图表已实时重新计算')
+    } else {
+      const created = await store.addManualActivity({
+        exerciseId: form.exerciseId,
+        exerciseTitle: safeTitle,
+        completedDate: form.completedDate,
+        durationSeconds: safeDuration,
+      })
+      if (!created) {
+        submitError.value = store.backendErrorMessage.value || SERVICE_UNAVAILABLE_MESSAGE
+        return
+      }
+      emit('saved', '已手动补录完成记录，看板与图表已实时更新')
     }
-    store.updateActivityRecord(props.editingRecord.id, {
-      exerciseId: form.exerciseId,
-      exerciseTitle: safeTitle,
-      durationSeconds: safeDuration,
-      completedAt: nextCompletedAt,
-    })
-    emit('saved', '活动记录已更新，统计与图表已实时重新计算')
-  } else {
-    store.addManualActivity({
-      exerciseId: form.exerciseId,
-      exerciseTitle: safeTitle,
-      completedDate: form.completedDate,
-      durationSeconds: safeDuration,
-    })
-    emit('saved', '已手动补录完成记录，看板与图表已实时更新')
+    emit('close')
+  } finally {
+    submitting.value = false
   }
-  emit('close')
 }
 </script>
 
@@ -110,6 +133,14 @@ const handleSubmit = () => {
           >
             <X class="h-5 w-5" />
           </button>
+        </div>
+
+        <div
+          v-if="submitError"
+          data-testid="activity-editor-error"
+          class="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+        >
+          {{ submitError }}
         </div>
 
         <form class="mt-4 space-y-3.5" @submit.prevent="handleSubmit">
@@ -169,9 +200,10 @@ const handleSubmit = () => {
             <button
               type="submit"
               data-testid="activity-editor-submit"
-              class="flex-1 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800"
+              :disabled="submitting"
+              class="flex-1 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {{ isEdit ? '保存修改' : '确认补录' }}
+              {{ submitting ? '保存中...' : isEdit ? '保存修改' : '确认补录' }}
             </button>
             <button
               type="button"

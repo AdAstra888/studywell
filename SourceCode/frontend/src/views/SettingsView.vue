@@ -1,14 +1,31 @@
 <script setup lang="ts">
-import { RotateCcw, Eraser, Database, Sparkles, ShieldCheck, Lock, ArrowRightLeft } from 'lucide-vue-next'
-import { useStudyWellStore } from '@/store/studywellStore'
+import { ref } from 'vue'
+import {
+  RotateCcw,
+  Eraser,
+  Database,
+  Sparkles,
+  ShieldCheck,
+  Lock,
+  ArrowRightLeft,
+  MessageSquare,
+  Star,
+  Send,
+} from 'lucide-vue-next'
+import { toShanghaiDateKey, useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
 
 const store = useStudyWellStore()
 const { showToast } = useToast()
 
-const handleSwitchMode = (target: 'demo' | 'normal') => {
+const feedbackContent = ref('')
+const feedbackRating = ref<number | null>(5)
+const submittingFeedback = ref(false)
+
+const handleSwitchMode = async (target: 'demo' | 'normal') => {
   if (store.mode.value === target) return
-  store.setMode(target)
+  await store.setMode(target)
+  if (store.backendAvailable.value && store.backendDisconnected.value) return
   showToast(
     target === 'demo'
       ? `已切换至演示模式（专注 ${store.settings.value.demoFocusSeconds} 秒 / 延后 ${store.settings.value.demoSnoozeSeconds} 秒 / 微运动 5 秒）`
@@ -17,48 +34,90 @@ const handleSwitchMode = (target: 'demo' | 'normal') => {
   )
 }
 
-const handleUpdateNormalFocus = (minutes: number) => {
+const handleUpdateNormalFocus = async (minutes: number) => {
   if (store.isDemoMode.value) return
-  store.updateSettings({ normalFocusMinutes: minutes })
-  showToast(`已保存正常模式单次专注时长：${minutes} 分钟`, 'success')
+  const ok = await store.updateSettings({ normalFocusMinutes: minutes })
+  if (ok) {
+    showToast(`已保存正常模式单次专注时长：${minutes} 分钟`, 'success')
+  }
 }
 
-const handleUpdateNormalSnooze = (minutes: number) => {
+const handleUpdateNormalSnooze = async (minutes: number) => {
   if (store.isDemoMode.value) return
-  store.updateSettings({ normalSnoozeMinutes: minutes })
-  showToast(`已保存正常模式提醒延后时长：${minutes} 分钟`, 'success')
+  const ok = await store.updateSettings({ normalSnoozeMinutes: minutes })
+  if (ok) {
+    showToast(`已保存正常模式提醒延后时长：${minutes} 分钟`, 'success')
+  }
 }
 
-const handleUpdateDemoFocus = (seconds: number) => {
+const handleUpdateDemoFocus = async (seconds: number) => {
   if (!store.isDemoMode.value) return
-  store.updateSettings({ demoFocusSeconds: seconds })
-  showToast(`已保存演示模式专注时长：${seconds} 秒`, 'success')
+  const ok = await store.updateSettings({ demoFocusSeconds: seconds })
+  if (ok) {
+    showToast(`已保存演示模式专注时长：${seconds} 秒`, 'success')
+  }
 }
 
-const handleUpdateDemoSnooze = (seconds: number) => {
+const handleUpdateDemoSnooze = async (seconds: number) => {
   if (!store.isDemoMode.value) return
-  store.updateSettings({ demoSnoozeSeconds: seconds })
-  showToast(`已保存演示模式延后时长：${seconds} 秒`, 'success')
+  const ok = await store.updateSettings({ demoSnoozeSeconds: seconds })
+  if (ok) {
+    showToast(`已保存演示模式延后时长：${seconds} 秒`, 'success')
+  }
 }
 
-const handleResetDemo = () => {
-  store.resetDemoDataOnly()
-  showToast('已重置演示示例数据，你的正常模式记录与设置不受影响', 'success')
+const handleResetDemo = async () => {
+  const ok = await store.resetDemoDataOnly()
+  if (ok) {
+    showToast('已重置演示示例数据，你的正常模式记录与设置不受影响', 'success')
+  }
 }
 
-const handleClearDemo = () => {
-  store.clearModeDataOnly('demo')
-  showToast('已清空演示示例记录，刷新页面也会保持空白，不会影响正常模式数据', 'warning')
+const handleClearDemo = async () => {
+  const ok = await store.clearModeDataOnly('demo')
+  if (ok) {
+    showToast('已清空演示示例记录，刷新页面也会保持空白，不会影响正常模式数据', 'warning')
+  }
 }
 
-const handleClearNormal = () => {
-  store.clearModeDataOnly('normal')
-  showToast('已清空正常模式记录，演示示例数据不受影响', 'warning')
+const handleClearNormal = async () => {
+  const ok = await store.clearModeDataOnly('normal')
+  if (ok) {
+    showToast('已清空正常模式记录，演示示例数据不受影响', 'warning')
+  }
 }
 
-const handleResetSettings = () => {
-  store.resetCurrentModeSettingsOnly()
-  showToast('已恢复当前模式的默认时长设置，已有记录不受影响', 'info')
+const handleResetSettings = async () => {
+  const ok = await store.resetCurrentModeSettingsOnly()
+  if (ok) {
+    showToast('已恢复当前模式的默认时长设置，已有记录不受影响', 'info')
+  }
+}
+
+const handleSubmitFeedback = async () => {
+  if (submittingFeedback.value) return
+  const trimmed = feedbackContent.value.trim()
+  if (!trimmed) {
+    showToast('请先填写你的使用感受或建议', 'warning')
+    return
+  }
+  submittingFeedback.value = true
+  try {
+    const saved = await store.addFeedback(trimmed, feedbackRating.value)
+    if (saved) {
+      feedbackContent.value = ''
+      showToast('感谢反馈，你的意见已成功提交', 'success')
+    }
+  } finally {
+    submittingFeedback.value = false
+  }
+}
+
+const formatFeedbackTime = (iso: string) => {
+  const datePart = toShanghaiDateKey(iso)
+  const shanghaiMs = new Date(iso).getTime() + 8 * 60 * 60 * 1000
+  const timePart = new Date(shanghaiMs).toISOString().slice(11, 16)
+  return `${datePart} ${timePart}`
 }
 </script>
 
@@ -66,9 +125,28 @@ const handleResetSettings = () => {
   <div class="space-y-5">
     <!-- Mode Switch & Isolation Explanation -->
     <section class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
-      <div class="flex items-center gap-2">
-        <Sparkles class="h-5 w-5 text-emerald-700" />
-        <h1 class="text-lg font-bold text-slate-900 sm:text-xl">模式切换与时长设置</h1>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <Sparkles class="h-5 w-5 text-emerald-700" />
+          <h1 class="text-lg font-bold text-slate-900 sm:text-xl">模式切换与时长设置</h1>
+        </div>
+        <span
+          v-if="store.backendChecked.value"
+          data-testid="settings-persistence-mode"
+          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold"
+          :class="
+            store.backendAvailable.value
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-slate-200 bg-slate-50 text-slate-600'
+          "
+        >
+          <Database class="h-3.5 w-3.5" />
+          {{
+            store.backendAvailable.value
+              ? '后端持久化模式（数据实时保存到服务端数据库）'
+              : '纯前端静态模式（仅保存在当前浏览器）'
+          }}
+        </span>
       </div>
       <p class="mt-1 text-xs leading-relaxed text-slate-500">
         演示示例数据与你的个人正常记录相互独立存储，切换、清空或重置互不干扰。为避免误操作，仅可编辑当前启用模式的参数。
@@ -354,7 +432,7 @@ const handleResetSettings = () => {
     <section class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
       <div class="flex items-center gap-2">
         <Database class="h-4 w-4 text-emerald-700" />
-        <h2 class="text-sm font-bold text-slate-900">本地数据管理与独立重置</h2>
+        <h2 class="text-sm font-bold text-slate-900">数据管理与独立重置</h2>
       </div>
       <p class="mt-1 text-xs text-slate-500">
         当前处于<strong>{{ store.isDemoMode.value ? '演示模式' : '正常模式' }}</strong>，共 {{ store.sessions.value.length }} 次专注记录、{{ store.reminders.value.length }} 条提醒记录、{{ store.activities.value.length }} 条微运动打卡。
@@ -406,6 +484,107 @@ const handleResetSettings = () => {
         <ShieldCheck class="h-3.5 w-3.5 shrink-0 text-emerald-600" />
         演示示例数据与你的个人记录相互独立存储；清空示例记录后，刷新页面也会保持空白，不会自动恢复；内置动作库不受清空或重置影响。
       </p>
+    </section>
+
+    <!-- User Feedback Section -->
+    <section
+      data-testid="feedback-section"
+      class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs"
+    >
+      <div class="flex items-center gap-2">
+        <MessageSquare class="h-4 w-4 text-emerald-700" />
+        <h2 class="text-sm font-bold text-slate-900">使用反馈与建议</h2>
+      </div>
+      <p class="mt-1 text-xs text-slate-500">
+        欢迎留下你的真实使用感受、微运动改进建议或遇到的问题（评分可选）
+      </p>
+
+      <form class="mt-4 space-y-3" @submit.prevent="handleSubmitFeedback">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-medium text-slate-600">满意度评分：</span>
+          <div class="flex items-center gap-1">
+            <button
+              v-for="n in [1, 2, 3, 4, 5]"
+              :key="n"
+              type="button"
+              :data-testid="`feedback-star-${n}`"
+              class="rounded-lg p-1 transition hover:bg-amber-50"
+              :aria-label="`${n} 星`"
+              @click="feedbackRating = n"
+            >
+              <Star
+                class="h-4 w-4"
+                :class="
+                  feedbackRating !== null && n <= feedbackRating
+                    ? 'fill-amber-400 text-amber-400'
+                    : 'text-slate-300'
+                "
+              />
+            </button>
+          </div>
+          <button
+            v-if="feedbackRating !== null"
+            type="button"
+            class="text-[11px] text-slate-400 hover:text-slate-600"
+            @click="feedbackRating = null"
+          >
+            不填评分
+          </button>
+        </div>
+
+        <textarea
+          v-model="feedbackContent"
+          data-testid="feedback-textarea"
+          rows="3"
+          maxlength="1000"
+          placeholder="例如：柔和提醒节奏刚好，希望能增加更多宿舍久坐护腰动作..."
+          class="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+        ></textarea>
+
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] text-slate-400">
+            {{ feedbackContent.trim().length }} / 1000 字
+          </span>
+          <button
+            type="submit"
+            data-testid="btn-submit-feedback"
+            :disabled="submittingFeedback"
+            class="inline-flex items-center gap-1.5 rounded-2xl bg-[#2e7d63] px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-60"
+          >
+            <Send class="h-3.5 w-3.5" />
+            {{ submittingFeedback ? '提交中...' : '提交反馈' }}
+          </button>
+        </div>
+      </form>
+
+      <!-- Submitted Feedbacks List -->
+      <div
+        v-if="store.feedbacks.value.length > 0"
+        data-testid="feedback-list"
+        class="mt-5 space-y-2 border-t border-slate-100 pt-4"
+      >
+        <p class="text-xs font-semibold text-slate-700">
+          已提交反馈（{{ store.feedbacks.value.length }}）
+        </p>
+        <div
+          v-for="fb in store.feedbacks.value"
+          :key="fb.id"
+          data-testid="feedback-item"
+          class="rounded-2xl border border-slate-100 bg-slate-50/80 px-3.5 py-2.5"
+        >
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            <span
+              v-if="fb.rating !== null"
+              class="inline-flex items-center gap-0.5 font-semibold text-amber-600"
+            >
+              <Star class="h-3 w-3 fill-amber-400 text-amber-400" />
+              {{ fb.rating }} 分
+            </span>
+            <span>{{ formatFeedbackTime(fb.createdAt) }}</span>
+          </div>
+          <p class="mt-1 text-xs leading-relaxed text-slate-700">{{ fb.content }}</p>
+        </div>
+      </div>
     </section>
   </div>
 </template>

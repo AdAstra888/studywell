@@ -18,12 +18,12 @@ const snoozeLabel = computed(() =>
     : `延后 ${store.settings.value.normalSnoozeMinutes} 分钟`
 )
 
-const handleStartExercise = () => {
-  store.acceptReminderAndStartExercise(recommendedExercise.value?.id)
+const handleStartExercise = async () => {
+  await store.acceptReminderAndStartExercise(recommendedExercise.value?.id)
 }
 
-const handleSnooze = () => {
-  const ok = store.snoozeReminder()
+const handleSnooze = async () => {
+  const ok = await store.snoozeReminder()
   if (ok) {
     showToast(
       store.isDemoMode.value
@@ -34,8 +34,8 @@ const handleSnooze = () => {
   }
 }
 
-const handleSkip = () => {
-  const recorded = store.skipReminder()
+const handleSkip = async () => {
+  const recorded = await store.skipReminder()
   if (recorded) {
     showToast('已跳过本次提醒（不生成完成记录，仅计入跳过次数与达标率分母）', 'warning')
   }

@@ -62,22 +62,22 @@ const phaseBadge = computed(() => {
 
 const quickExercises = computed(() => store.exercises.value.slice(0, 3))
 
-const handleSelectDemoPreset = (sec: number) => {
-  store.updateSettings({ demoFocusSeconds: sec })
-  if (store.phase.value === 'idle') {
+const handleSelectDemoPreset = async (sec: number) => {
+  const ok = await store.updateSettings({ demoFocusSeconds: sec })
+  if (ok && store.phase.value === 'idle') {
     showToast(`演示模式专注计时已设为 ${sec} 秒`, 'info', 1800)
   }
 }
 
-const handleSelectNormalPreset = (min: number) => {
-  store.updateSettings({ normalFocusMinutes: min })
-  if (store.phase.value === 'idle') {
+const handleSelectNormalPreset = async (min: number) => {
+  const ok = await store.updateSettings({ normalFocusMinutes: min })
+  if (ok && store.phase.value === 'idle') {
     showToast(`正常模式专注时长已设为 ${min} 分钟`, 'info', 1800)
   }
 }
 
-const handleStartFocus = () => {
-  const started = store.startFocus()
+const handleStartFocus = async () => {
+  const started = await store.startFocus()
   if (!started) return
   showToast(
     store.isDemoMode.value
@@ -87,14 +87,15 @@ const handleStartFocus = () => {
   )
 }
 
-const handleEndManually = () => {
-  const ended = store.endFocusManually()
+const handleEndManually = async () => {
+  const wasActive = store.phase.value === 'running' || store.phase.value === 'paused'
+  const ended = await store.endFocusManually()
   if (ended) {
     showToast(
       `已手动结束专注（本次有效专注 ${ended.elapsedFocusSeconds} 秒，不含暂停时间）`,
       'info'
     )
-  } else {
+  } else if (!wasActive) {
     showToast('已复位当前状态', 'info', 1800)
   }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   PlayCircle,
   Plus,
@@ -9,6 +10,7 @@ import {
   SlidersHorizontal,
   Clock,
   MapPin,
+  Shield,
 } from 'lucide-vue-next'
 import type { ExerciseCategory, ExerciseItem } from '@/types/studywell'
 import { EXERCISE_CATEGORY_LABELS } from '@/types/studywell'
@@ -16,6 +18,7 @@ import { CATEGORY_STYLE_META, useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
 import ExerciseEditorModal from '@/components/ExerciseEditorModal.vue'
 
+const router = useRouter()
 const store = useStudyWellStore()
 const { showToast } = useToast()
 
@@ -73,6 +76,18 @@ const handleRestoreDefaults = () => {
         </div>
 
         <button
+          v-if="store.backendAvailable.value && store.isAdmin.value"
+          type="button"
+          data-testid="goto-admin-exercises"
+          class="flex items-center gap-1.5 rounded-2xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+          @click="router.push('/admin')"
+        >
+          <Shield class="h-3.5 w-3.5" />
+          前往管理后台维护动作库
+        </button>
+
+        <button
+          v-else
           type="button"
           data-testid="toggle-manage-preview"
           class="flex items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-semibold transition"

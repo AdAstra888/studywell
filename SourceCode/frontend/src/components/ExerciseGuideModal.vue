@@ -30,14 +30,20 @@ const progressPercent = computed(() => {
 
 const countdownDone = computed(() => (session.value ? session.value.remainingSeconds === 0 : false))
 
-const handleConfirmComplete = () => {
+const handleConfirmComplete = async () => {
   if (isConfirming.value || !session.value || session.value.confirmed || !countdownDone.value) {
     return
   }
   isConfirming.value = true
-  const res = store.confirmCompleteExercise()
-  if (res.committed) {
-    showToast(`已完成「${res.record?.exerciseTitle}」，活动记录与看板已实时更新！`, 'success')
+  try {
+    const res = await store.confirmCompleteExercise()
+    if (res.committed) {
+      showToast(`已完成「${res.record?.exerciseTitle}」，活动记录与看板已实时更新！`, 'success')
+    } else if (res.reason === 'error') {
+      isConfirming.value = false
+    }
+  } catch {
+    isConfirming.value = false
   }
 }
 

@@ -3,6 +3,7 @@ import {
   EXERCISE_CATEGORY_LABELS,
   type ActivityRecord,
   type AppMode,
+  type AuthUser,
   type DailyStats,
   type ExerciseCategory,
   type ExerciseItem,
@@ -23,6 +24,36 @@ import {
   NORMAL_STORAGE_PREFIX,
   NORMAL_USER_ID,
 } from '@/data/mockData'
+import {
+  ApiClientError,
+  SERVICE_UNAVAILABLE_MESSAGE,
+  checkBackendHealth,
+  createActivityApi,
+  createFeedbackApi,
+  createReminderApi,
+  createSessionApi,
+  deleteActivityApi,
+  deleteReminderApi,
+  deleteSessionApi,
+  getAuthMe,
+  getDailyStatsApi,
+  getUserSetting,
+  listActivities,
+  listExercises,
+  listFeedbacksApi,
+  listReminders,
+  listSessions,
+  loginAccount,
+  logoutAccountApi,
+  patchActivityApi,
+  patchSessionApi,
+  putUserSetting,
+  registerAccount,
+  resetUserDataApi,
+  setAccountDisabledHandler,
+  setConnectivityHandler,
+} from '@/api/client'
+import { useToast } from '@/composables/useToast'
 
 export type TimerUiPhase = 'idle' | 'running' | 'paused' | 'reminding' | 'snoozed' | 'exercising'
 
@@ -91,6 +122,7 @@ export const CATEGORY_STYLE_META: Record<
 
 const ACTIVE_MODE_KEY = 'studywell_active_mode_v1'
 const LOCAL_EXERCISE_PREVIEW_KEY = 'studywell_local_exercise_preview_v1'
+const DEMO_BOOT_STATE_PREFIX = 'studywell_v2_demo_boot_'
 
 interface LocalExercisePreviewOverlay {
   custom: ExerciseItem[]
@@ -102,7 +134,7 @@ function prefixFor(targetMode: AppMode): string {
   return targetMode === 'demo' ? DEMO_STORAGE_PREFIX : NORMAL_STORAGE_PREFIX
 }
 
-function userIdFor(targetMode: AppMode): string {
+function guestUserIdFor(targetMode: AppMode): string {
   return targetMode === 'demo' ? DEMO_USER_ID : NORMAL_USER_ID
 }
 
@@ -111,6 +143,10 @@ function keyFor(
   bucket: 'settings' | 'sessions' | 'reminders' | 'activities' | 'feedbacks'
 ): string {
   return `${prefixFor(targetMode)}${bucket}`
+}
+
+function demoBootKey(userId: string): string {
+  return `${DEMO_BOOT_STATE_PREFIX}${userId}`
 }
 
 /** Convert ISO string or Date to Asia/Shanghai (UTC+8) natural day string YYYY-MM-DD */
@@ -169,6 +205,14 @@ function readRaw(key: string): string | null {
   }
 }
 
+function writeRaw(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value)
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
 function writeJson<T>(key: string, value: T): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(value))
@@ -187,10 +231,10 @@ function readJsonStrict<T>(key: string, fallback: T): T {
   }
 }
 
-function defaultSettingsFor(targetMode: AppMode): UserSetting {
+function defaultSettingsFor(targetMode: AppMode, userIdOverride?: string): UserSetting {
   return {
     ...DEFAULT_DEMO_SETTINGS,
-    userId: userIdFor(targetMode),
+    userId: userIdOverride ?? guestUserIdFor(targetMode),
     updatedAt: new Date().toISOString(),
   }
 }
@@ -201,15 +245,29 @@ function loadInitialMode(): AppMode {
   return 'demo'
 }
 
-// Singleton reactive state
+// ---------------------------------------------------------------------------
+// Singleton Reactive State
+// ---------------------------------------------------------------------------
+
+const backendAvailable = ref<boolean>(false)
+const backendChecked = ref<boolean>(false)
+const backendDisconnected = ref<boolean>(false)
+const backendErrorMessage = ref<string>('')
+const isHydrating = ref<boolean>(false)
+
+const authUser = ref<AuthUser | null>(null)
+const isAdmin = computed(() => authUser.value?.role === 'admin')
+
 const mode = ref<AppMode>(loadInitialMode())
 const settings = ref<UserSetting>(defaultSettingsFor(mode.value))
 const sessions = ref<StudySession[]>([])
 const reminders = ref<ReminderLog[]>([])
 const activities = ref<ActivityRecord[]>([])
 const feedbacks = ref<UserFeedback[]>([])
+const serverExercises = ref<ExerciseItem[]>([])
+const serverDailyStats7d = ref<DailyStats[] | null>(null)
 
-// Built-in exercises remain read-only (`DEFAULT_EXERCISES`), local preview overlay adds CRUD support
+// Built-in exercises remain read-only (`DEFAULT_EXERCISES`), local preview overlay adds local-only CRUD
 const exerciseOverlay = ref<LocalExercisePreviewOverlay>({
   custom: [],
   overrides: {},
@@ -227,15 +285,45 @@ const activeExerciseSession = ref<ActiveExerciseSessionState | null>(null)
 // In-memory action locks for anti-duplicate rapid click protection
 const committedReminderKeys = new Set<string>()
 const committedActivityActionKeys = new Set<string>()
+const inFlightActivityKeys = new Set<string>()
+const inFlightReminderKeys = new Set<string>()
 
 let tickId: number | null = null
 let initialized = false
+let bootPromise: Promise<void> | null = null
+let hydrateSeq = 0
+
+function activeUserIdFor(targetMode: AppMode): string {
+  if (authUser.value) return authUser.value.id
+  return guestUserIdFor(targetMode)
+}
+
+function currentActiveUserId(): string {
+  return activeUserIdFor(mode.value)
+}
 
 function clearTick() {
   if (tickId !== null) {
     window.clearInterval(tickId)
     tickId = null
   }
+}
+
+function resetInFlightTimerState() {
+  clearTick()
+  phase.value = 'idle'
+  currentSession.value = null
+  activeReminder.value = null
+  activeExerciseSession.value = null
+  snoozeRemainingSeconds.value = 0
+}
+
+function reportBackendFailure(err: unknown): string {
+  const { showToast } = useToast()
+  const message =
+    err instanceof ApiClientError && err.message ? err.message : SERVICE_UNAVAILABLE_MESSAGE
+  showToast(message, 'error', 4800)
+  return message
 }
 
 function loadExerciseOverlay() {
@@ -255,12 +343,11 @@ function persistExerciseOverlay() {
   writeJson(LOCAL_EXERCISE_PREVIEW_KEY, exerciseOverlay.value)
 }
 
-/**
- * Contract §5.2 strictly enforced:
- * ONLY seed initial demo data when a localStorage key is literally `null` (never initialized).
- * If a key exists with `'[]'` (explicitly cleared), keep it empty across refreshes!
- */
-function ensureModeStorageInitialized(targetMode: AppMode) {
+// ---------------------------------------------------------------------------
+// Static Local Mode (V1 localStorage fallback when backendAvailable === false)
+// ---------------------------------------------------------------------------
+
+function ensureLocalModeStorageInitialized(targetMode: AppMode) {
   const settingsKey = keyFor(targetMode, 'settings')
   if (readRaw(settingsKey) === null) {
     writeJson(settingsKey, defaultSettingsFor(targetMode))
@@ -287,48 +374,207 @@ function ensureModeStorageInitialized(targetMode: AppMode) {
   }
 }
 
-function loadModeData(targetMode: AppMode) {
-  ensureModeStorageInitialized(targetMode)
+function loadLocalModeData(targetMode: AppMode) {
+  ensureLocalModeStorageInitialized(targetMode)
 
   settings.value = {
     ...defaultSettingsFor(targetMode),
     ...readJsonStrict<Partial<UserSetting>>(keyFor(targetMode, 'settings'), {}),
-    userId: userIdFor(targetMode),
+    userId: guestUserIdFor(targetMode),
   }
   sessions.value = readJsonStrict<StudySession[]>(keyFor(targetMode, 'sessions'), [])
   reminders.value = readJsonStrict<ReminderLog[]>(keyFor(targetMode, 'reminders'), [])
   activities.value = readJsonStrict<ActivityRecord[]>(keyFor(targetMode, 'activities'), [])
   feedbacks.value = readJsonStrict<UserFeedback[]>(keyFor(targetMode, 'feedbacks'), [])
+  serverDailyStats7d.value = null
 
-  // Hydrate idempotency sets from persisted logs
+  rebuildIdempotencySets()
+  syncIdleClock()
+}
+
+function rebuildIdempotencySets() {
+  committedReminderKeys.clear()
+  committedActivityActionKeys.clear()
   for (const r of reminders.value) {
     committedReminderKeys.add(`${r.sessionId}:${r.roundNo}:${r.attemptNo}`)
   }
   for (const a of activities.value) {
     if (a.reminderId) committedActivityActionKeys.add(`rem:${a.reminderId}`)
   }
-
-  syncIdleClock()
 }
 
-function persistSettings() {
+function persistLocalSettings() {
+  if (backendAvailable.value) return
   writeJson(keyFor(mode.value, 'settings'), settings.value)
 }
 
-function persistSessions() {
+function persistLocalSessions() {
+  if (backendAvailable.value) return
   writeJson(keyFor(mode.value, 'sessions'), sessions.value)
 }
 
-function persistReminders() {
+function persistLocalReminders() {
+  if (backendAvailable.value) return
   writeJson(keyFor(mode.value, 'reminders'), reminders.value)
 }
 
-function persistActivities() {
+function persistLocalActivities() {
+  if (backendAvailable.value) return
   writeJson(keyFor(mode.value, 'activities'), activities.value)
 }
 
-function persistFeedbacks() {
+function persistLocalFeedbacks() {
+  if (backendAvailable.value) return
   writeJson(keyFor(mode.value, 'feedbacks'), feedbacks.value)
+}
+
+// ---------------------------------------------------------------------------
+// Backend Persistence Hydration & Sync
+// ---------------------------------------------------------------------------
+
+async function refreshServerStats(): Promise<void> {
+  if (!backendAvailable.value) return
+  const uid = currentActiveUserId()
+  const src = mode.value
+  try {
+    const stats = await getDailyStatsApi(uid, src)
+    if (uid === currentActiveUserId() && src === mode.value) {
+      serverDailyStats7d.value = stats
+    }
+  } catch {
+    // Connectivity handler already marks disconnected if network/5xx
+  }
+}
+
+async function refreshExercisesFromBackend(): Promise<void> {
+  if (!backendAvailable.value) return
+  try {
+    serverExercises.value = await listExercises()
+  } catch {
+    // Handled by connectivity hook
+  }
+}
+
+async function hydrateFromBackend(): Promise<void> {
+  if (!backendAvailable.value) return
+  const mySeq = ++hydrateSeq
+  const targetMode = mode.value
+  const targetUid = activeUserIdFor(targetMode)
+  isHydrating.value = true
+
+  try {
+    const [settingRes, exRes, sessRes, remRes, actRes, fbRes, statsRes] = await Promise.all([
+      getUserSetting(targetUid),
+      listExercises(),
+      listSessions(targetUid, targetMode),
+      listReminders(targetUid, targetMode),
+      listActivities(targetUid, targetMode),
+      listFeedbacksApi(targetUid, targetMode),
+      getDailyStatsApi(targetUid, targetMode),
+    ])
+
+    if (mySeq !== hydrateSeq) return
+
+    // First-visit demo auto-seed rule:
+    // ONLY reseed if server has 0 demo records AND user has NEVER explicitly cleared demo data.
+    if (
+      targetMode === 'demo' &&
+      sessRes.length === 0 &&
+      remRes.length === 0 &&
+      actRes.length === 0 &&
+      readRaw(demoBootKey(targetUid)) === null
+    ) {
+      await resetUserDataApi(targetUid, 'demo', 'reseed')
+      writeRaw(demoBootKey(targetUid), 'seeded')
+      const [s2, sess2, rem2, act2, fb2, stats2] = await Promise.all([
+        getUserSetting(targetUid),
+        listSessions(targetUid, 'demo'),
+        listReminders(targetUid, 'demo'),
+        listActivities(targetUid, 'demo'),
+        listFeedbacksApi(targetUid, 'demo'),
+        getDailyStatsApi(targetUid, 'demo'),
+      ])
+      if (mySeq !== hydrateSeq) return
+      settings.value = s2
+      serverExercises.value = exRes
+      sessions.value = sess2
+      reminders.value = rem2
+      activities.value = act2
+      feedbacks.value = fb2
+      serverDailyStats7d.value = stats2
+      rebuildIdempotencySets()
+      syncIdleClock()
+      return
+    }
+
+    if (targetMode === 'demo' && (sessRes.length > 0 || remRes.length > 0 || actRes.length > 0)) {
+      writeRaw(demoBootKey(targetUid), 'seeded')
+    }
+
+    settings.value = settingRes
+    serverExercises.value = exRes
+    sessions.value = sessRes
+    reminders.value = remRes
+    activities.value = actRes
+    feedbacks.value = fbRes
+    serverDailyStats7d.value = statsRes
+    rebuildIdempotencySets()
+    syncIdleClock()
+  } catch (err) {
+    if (mySeq === hydrateSeq) {
+      reportBackendFailure(err)
+    }
+  } finally {
+    if (mySeq === hydrateSeq) {
+      isHydrating.value = false
+    }
+  }
+}
+
+async function bootStoreOnce(): Promise<void> {
+  if (bootPromise) return bootPromise
+  bootPromise = (async () => {
+    loadExerciseOverlay()
+    const healthy = await checkBackendHealth(1500)
+    backendAvailable.value = healthy
+    backendChecked.value = true
+
+    if (!healthy) {
+      // Static standalone mode (e.g. GitHub Pages): pure V1 localStorage behavior
+      loadLocalModeData(mode.value)
+      return
+    }
+
+    backendDisconnected.value = false
+    backendErrorMessage.value = ''
+
+    setConnectivityHandler((connected, msg) => {
+      backendDisconnected.value = !connected
+      backendErrorMessage.value = connected ? '' : (msg ?? SERVICE_UNAVAILABLE_MESSAGE)
+    })
+
+    setAccountDisabledHandler((msg) => {
+      const { showToast } = useToast()
+      authUser.value = null
+      resetInFlightTimerState()
+      showToast(msg || '该账号已被禁用，已切换回访客模式', 'error', 5000)
+      void hydrateFromBackend()
+    })
+
+    try {
+      const me = await getAuthMe()
+      authUser.value = me.authenticated && me.user ? me.user : null
+    } catch (err) {
+      authUser.value = null
+      if (err instanceof ApiClientError && err.status === 403) {
+        const { showToast } = useToast()
+        showToast('该账号已被管理员禁用，已切回访客模式', 'error', 5000)
+      }
+    }
+
+    await hydrateFromBackend()
+  })()
+  return bootPromise
 }
 
 function plannedSecondsForCurrentMode(): number {
@@ -350,15 +596,29 @@ function syncIdleClock() {
 }
 
 const exercises = computed<ExerciseItem[]>(() => {
+  const baseList =
+    backendAvailable.value && serverExercises.value.length > 0
+      ? serverExercises.value
+      : DEFAULT_EXERCISES
+
+  // In fullstack admin mode, always show authoritative server exercises directly
+  if (backendAvailable.value && isAdmin.value) {
+    return baseList
+  }
+
   const hidden = new Set(exerciseOverlay.value.hiddenIds)
-  const builtIns = DEFAULT_EXERCISES.filter((ex) => !hidden.has(ex.id)).map(
-    (ex) => exerciseOverlay.value.overrides[ex.id] ?? ex
-  )
-  return [...exerciseOverlay.value.custom, ...builtIns]
+  const visibleBase = baseList
+    .filter((ex) => !hidden.has(ex.id))
+    .map((ex) => exerciseOverlay.value.overrides[ex.id] ?? ex)
+  return [...exerciseOverlay.value.custom, ...visibleBase]
 })
 
 function findExerciseById(id: string): ExerciseItem | undefined {
-  return exercises.value.find((e) => e.id === id) ?? DEFAULT_EXERCISES.find((e) => e.id === id)
+  return (
+    exercises.value.find((e) => e.id === id) ??
+    serverExercises.value.find((e) => e.id === id) ??
+    DEFAULT_EXERCISES.find((e) => e.id === id)
+  )
 }
 
 function pickRecommendedExercise(): ExerciseItem {
@@ -384,14 +644,55 @@ function triggerReminderForSession(sessionId: string, roundNo: number, attemptNo
   phase.value = 'reminding'
 }
 
-function upsertSession(session: StudySession) {
+function upsertSessionLocal(session: StudySession) {
   const exists = sessions.value.some((s) => s.id === session.id)
   if (exists) {
     sessions.value = sessions.value.map((s) => (s.id === session.id ? { ...session } : s))
   } else {
     sessions.value = [{ ...session }, ...sessions.value]
   }
-  persistSessions()
+  persistLocalSessions()
+}
+
+async function handleNaturalFocusCompletion(active: StudySession): Promise<void> {
+  const nowIso = new Date().toISOString()
+  const finished: StudySession = {
+    ...active,
+    status: 'completed',
+    elapsedFocusSeconds: active.plannedFocusSeconds,
+    endedAt: nowIso,
+    updatedAt: nowIso,
+  }
+
+  if (backendAvailable.value) {
+    try {
+      const saved = await patchSessionApi(active.id, {
+        status: 'completed',
+        elapsedFocusSeconds: active.plannedFocusSeconds,
+        endedAt: nowIso,
+      })
+      currentSession.value = saved
+      upsertSessionLocal(saved)
+      void refreshServerStats()
+    } catch (err) {
+      reportBackendFailure(err)
+      resetInFlightTimerState()
+      syncIdleClock()
+      return
+    }
+  } else {
+    currentSession.value = finished
+    upsertSessionLocal(finished)
+  }
+
+  if (settings.value.reminderEnabled) {
+    triggerReminderForSession(finished.id, 1, 1)
+  } else {
+    clearTick()
+    currentSession.value = null
+    phase.value = 'idle'
+    syncIdleClock()
+  }
 }
 
 function startTickLoop() {
@@ -400,25 +701,9 @@ function startTickLoop() {
     if (phase.value === 'running' && currentSession.value) {
       if (focusRemainingSeconds.value <= 1) {
         focusRemainingSeconds.value = 0
-        const nowIso = new Date().toISOString()
-        const finished: StudySession = {
-          ...currentSession.value,
-          status: 'completed',
-          elapsedFocusSeconds: currentSession.value.plannedFocusSeconds,
-          endedAt: nowIso,
-          updatedAt: nowIso,
-        }
-        currentSession.value = finished
-        upsertSession(finished)
-
-        if (settings.value.reminderEnabled) {
-          triggerReminderForSession(finished.id, 1, 1)
-        } else {
-          clearTick()
-          currentSession.value = null
-          phase.value = 'idle'
-          syncIdleClock()
-        }
+        clearTick()
+        const active = currentSession.value
+        void handleNaturalFocusCompletion(active)
       } else {
         focusRemainingSeconds.value -= 1
         const nextElapsed = Math.min(
@@ -453,10 +738,10 @@ function startTickLoop() {
   }, 1000)
 }
 
-function recordReminderAction(
+async function recordReminderAction(
   remState: ActiveReminderState,
   action: ReminderAction
-): { created: boolean; log: ReminderLog } {
+): Promise<{ created: boolean; ok: boolean; log?: ReminderLog }> {
   const uniqueKey = `${remState.sessionId}:${remState.roundNo}:${remState.attemptNo}`
   const existing = reminders.value.find(
     (r) =>
@@ -464,31 +749,15 @@ function recordReminderAction(
       r.roundNo === remState.roundNo &&
       r.attemptNo === remState.attemptNo
   )
-  if (existing || committedReminderKeys.has(uniqueKey)) {
-    return {
-      created: false,
-      log:
-        existing ??
-        ({
-          id: makeId('rem'),
-          userId: userIdFor(mode.value),
-          sessionId: remState.sessionId,
-          source: mode.value,
-          roundNo: remState.roundNo,
-          attemptNo: remState.attemptNo,
-          action,
-          triggeredAt: remState.triggeredAt,
-          respondedAt: new Date().toISOString(),
-          createdAt: new Date().toISOString(),
-        } as ReminderLog),
-    }
+  if (existing || committedReminderKeys.has(uniqueKey) || inFlightReminderKeys.has(uniqueKey)) {
+    return { created: false, ok: true, log: existing }
   }
 
-  committedReminderKeys.add(uniqueKey)
+  inFlightReminderKeys.add(uniqueKey)
   const nowIso = new Date().toISOString()
-  const log: ReminderLog = {
+  const payload: ReminderLog = {
     id: makeId('rem'),
-    userId: userIdFor(mode.value),
+    userId: currentActiveUserId(),
     sessionId: remState.sessionId,
     source: mode.value,
     roundNo: remState.roundNo,
@@ -498,19 +767,38 @@ function recordReminderAction(
     respondedAt: nowIso,
     createdAt: nowIso,
   }
-  reminders.value = [log, ...reminders.value]
-  persistReminders()
-  return { created: true, log }
+
+  try {
+    if (backendAvailable.value) {
+      const saved = await createReminderApi(payload)
+      committedReminderKeys.add(uniqueKey)
+      if (!reminders.value.some((r) => r.id === saved.id)) {
+        reminders.value = [saved, ...reminders.value]
+      }
+      void refreshServerStats()
+      return { created: true, ok: true, log: saved }
+    }
+
+    committedReminderKeys.add(uniqueKey)
+    reminders.value = [payload, ...reminders.value]
+    persistLocalReminders()
+    return { created: true, ok: true, log: payload }
+  } catch (err) {
+    reportBackendFailure(err)
+    return { created: false, ok: false }
+  } finally {
+    inFlightReminderKeys.delete(uniqueKey)
+  }
 }
 
 export function useStudyWellStore() {
   if (!initialized) {
     initialized = true
-    loadExerciseOverlay()
-    loadModeData(mode.value)
+    void bootStoreOnce()
   }
 
   const isDemoMode = computed(() => mode.value === 'demo')
+  const activeUserId = computed(() => currentActiveUserId())
 
   const focusTotalSeconds = computed(() =>
     currentSession.value ? currentSession.value.plannedFocusSeconds : plannedSecondsForCurrentMode()
@@ -528,42 +816,60 @@ export function useStudyWellStore() {
   }
 
   // Mode switching (strictly isolated namespaces)
-  const setMode = (nextMode: AppMode) => {
+  const setMode = async (nextMode: AppMode): Promise<void> => {
     if (mode.value === nextMode) return
-    clearTick()
-    phase.value = 'idle'
-    currentSession.value = null
-    activeReminder.value = null
-    activeExerciseSession.value = null
-    snoozeRemainingSeconds.value = 0
+    resetInFlightTimerState()
     mode.value = nextMode
-    try {
-      window.localStorage.setItem(ACTIVE_MODE_KEY, nextMode)
-    } catch {
-      // ignore
+    writeRaw(ACTIVE_MODE_KEY, nextMode)
+
+    if (backendAvailable.value) {
+      await hydrateFromBackend()
+    } else {
+      loadLocalModeData(nextMode)
     }
-    loadModeData(nextMode)
   }
 
-  const updateSettings = (patch: Partial<UserSetting>) => {
-    settings.value = {
+  const updateSettings = async (patch: Partial<UserSetting>): Promise<boolean> => {
+    const next: UserSetting = {
       ...settings.value,
       ...patch,
-      userId: userIdFor(mode.value),
+      userId: currentActiveUserId(),
       updatedAt: new Date().toISOString(),
     }
-    persistSettings()
+
+    if (backendAvailable.value) {
+      try {
+        const saved = await putUserSetting(currentActiveUserId(), {
+          normalFocusMinutes: next.normalFocusMinutes,
+          normalSnoozeMinutes: next.normalSnoozeMinutes,
+          demoFocusSeconds: next.demoFocusSeconds,
+          demoSnoozeSeconds: next.demoSnoozeSeconds,
+          reminderEnabled: next.reminderEnabled,
+          soundEnabled: next.soundEnabled,
+        })
+        settings.value = saved
+        syncIdleClock()
+        return true
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    }
+
+    settings.value = next
+    persistLocalSettings()
     syncIdleClock()
+    return true
   }
 
-  // Focus state machine actions (with rapid-click guard)
-  const startFocus = (): boolean => {
+  // Focus state machine actions
+  const startFocus = async (): Promise<boolean> => {
     if (phase.value !== 'idle') return false
     const nowIso = new Date().toISOString()
     const planned = plannedSecondsForCurrentMode()
     const session: StudySession = {
       id: makeId('sess'),
-      userId: userIdFor(mode.value),
+      userId: currentActiveUserId(),
       source: mode.value,
       status: 'running',
       plannedFocusSeconds: planned,
@@ -573,7 +879,19 @@ export function useStudyWellStore() {
       createdAt: nowIso,
       updatedAt: nowIso,
     }
-    currentSession.value = session
+
+    if (backendAvailable.value) {
+      try {
+        const saved = await createSessionApi(session)
+        currentSession.value = saved
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    } else {
+      currentSession.value = session
+    }
+
     focusRemainingSeconds.value = planned
     activeReminder.value = null
     activeExerciseSession.value = null
@@ -582,46 +900,96 @@ export function useStudyWellStore() {
     return true
   }
 
-  const pauseFocus = () => {
-    if (phase.value !== 'running' || !currentSession.value) return
+  const pauseFocus = async (): Promise<boolean> => {
+    if (phase.value !== 'running' || !currentSession.value) return false
     clearTick()
+    const active = currentSession.value
+
+    if (backendAvailable.value) {
+      try {
+        const saved = await patchSessionApi(active.id, {
+          status: 'paused',
+          elapsedFocusSeconds: active.elapsedFocusSeconds,
+        })
+        currentSession.value = saved
+        phase.value = 'paused'
+        return true
+      } catch (err) {
+        reportBackendFailure(err)
+        startTickLoop()
+        return false
+      }
+    }
+
     currentSession.value = {
-      ...currentSession.value,
+      ...active,
       status: 'paused',
       updatedAt: new Date().toISOString(),
     }
     phase.value = 'paused'
+    return true
   }
 
-  const resumeFocus = () => {
-    if (phase.value !== 'paused' || !currentSession.value) return
-    currentSession.value = {
-      ...currentSession.value,
-      status: 'running',
-      updatedAt: new Date().toISOString(),
+  const resumeFocus = async (): Promise<boolean> => {
+    if (phase.value !== 'paused' || !currentSession.value) return false
+    const active = currentSession.value
+
+    if (backendAvailable.value) {
+      try {
+        const saved = await patchSessionApi(active.id, {
+          status: 'running',
+          elapsedFocusSeconds: active.elapsedFocusSeconds,
+        })
+        currentSession.value = saved
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    } else {
+      currentSession.value = {
+        ...active,
+        status: 'running',
+        updatedAt: new Date().toISOString(),
+      }
     }
+
     phase.value = 'running'
     startTickLoop()
+    return true
   }
 
-  /**
-   * Contract B10: Manual End transitions active session to terminal `ended` state,
-   * persists exact `elapsedFocusSeconds` (excluding paused time), and does NOT duplicate reminders.
-   */
-  const endFocusManually = (): StudySession | null => {
+  const endFocusManually = async (): Promise<StudySession | null> => {
     clearTick()
     const active = currentSession.value
     let saved: StudySession | null = null
+
     if (active && (phase.value === 'running' || phase.value === 'paused')) {
       const nowIso = new Date().toISOString()
-      saved = {
-        ...active,
-        status: 'ended',
-        endedAt: nowIso,
-        updatedAt: nowIso,
+      if (backendAvailable.value) {
+        try {
+          saved = await patchSessionApi(active.id, {
+            status: 'ended',
+            elapsedFocusSeconds: active.elapsedFocusSeconds,
+            endedAt: nowIso,
+          })
+          upsertSessionLocal(saved)
+          void refreshServerStats()
+        } catch (err) {
+          reportBackendFailure(err)
+          if (phase.value === 'running') startTickLoop()
+          return null
+        }
+      } else {
+        saved = {
+          ...active,
+          status: 'ended',
+          endedAt: nowIso,
+          updatedAt: nowIso,
+        }
+        upsertSessionLocal(saved)
       }
-      upsertSession(saved)
     }
+
     currentSession.value = null
     activeReminder.value = null
     snoozeRemainingSeconds.value = 0
@@ -630,82 +998,117 @@ export function useStudyWellStore() {
     return saved
   }
 
-  const triggerReminderNowForDemo = () => {
-    if (phase.value === 'reminding' || phase.value === 'exercising') return
+  const triggerReminderNowForDemo = async (): Promise<boolean> => {
+    if (phase.value === 'reminding' || phase.value === 'exercising') return false
     clearTick()
     const nowIso = new Date().toISOString()
     const planned = plannedSecondsForCurrentMode()
-    const session: StudySession = currentSession.value
-      ? {
+
+    let savedSession: StudySession
+    if (currentSession.value) {
+      const elapsed = Math.max(1, currentSession.value.elapsedFocusSeconds || planned)
+      if (backendAvailable.value) {
+        try {
+          savedSession = await patchSessionApi(currentSession.value.id, {
+            status: 'completed',
+            elapsedFocusSeconds: elapsed,
+            endedAt: nowIso,
+          })
+          void refreshServerStats()
+        } catch (err) {
+          reportBackendFailure(err)
+          return false
+        }
+      } else {
+        savedSession = {
           ...currentSession.value,
           status: 'completed',
-          elapsedFocusSeconds: Math.max(1, currentSession.value.elapsedFocusSeconds || planned),
+          elapsedFocusSeconds: elapsed,
           endedAt: nowIso,
           updatedAt: nowIso,
         }
-      : {
-          id: makeId('sess'),
-          userId: userIdFor(mode.value),
-          source: mode.value,
-          status: 'completed',
-          plannedFocusSeconds: planned,
-          elapsedFocusSeconds: planned,
-          startedAt: new Date(Date.now() - planned * 1000).toISOString(),
-          endedAt: nowIso,
-          createdAt: nowIso,
-          updatedAt: nowIso,
+      }
+    } else {
+      const newSess: StudySession = {
+        id: makeId('sess'),
+        userId: currentActiveUserId(),
+        source: mode.value,
+        status: 'completed',
+        plannedFocusSeconds: planned,
+        elapsedFocusSeconds: planned,
+        startedAt: new Date(Date.now() - planned * 1000).toISOString(),
+        endedAt: nowIso,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }
+      if (backendAvailable.value) {
+        try {
+          savedSession = await createSessionApi(newSess)
+          void refreshServerStats()
+        } catch (err) {
+          reportBackendFailure(err)
+          return false
         }
-    currentSession.value = session
-    upsertSession(session)
-    triggerReminderForSession(session.id, 1, 1)
+      } else {
+        savedSession = newSess
+      }
+    }
+
+    currentSession.value = savedSession
+    upsertSessionLocal(savedSession)
+    triggerReminderForSession(savedSession.id, 1, 1)
+    return true
   }
 
   // Reminder actions: snooze / skip / accept
-  const snoozeReminder = (): boolean => {
+  const snoozeReminder = async (): Promise<boolean> => {
     if (phase.value !== 'reminding' || !activeReminder.value) return false
-    const { created } = recordReminderAction(activeReminder.value, 'snooze')
-    if (!created) return false
+    const res = await recordReminderAction(activeReminder.value, 'snooze')
+    if (!res.ok || !res.created) return false
     snoozeRemainingSeconds.value = snoozeSecondsForCurrentMode()
     phase.value = 'snoozed'
     startTickLoop()
     return true
   }
 
-  const skipReminder = (): boolean => {
+  const skipReminder = async (): Promise<boolean> => {
     if (phase.value !== 'reminding' || !activeReminder.value) return false
-    const { created } = recordReminderAction(activeReminder.value, 'skip')
+    const res = await recordReminderAction(activeReminder.value, 'skip')
+    if (!res.ok) return false
     clearTick()
     activeReminder.value = null
     currentSession.value = null
     phase.value = 'idle'
     syncIdleClock()
-    return created
+    return res.created
   }
 
-  const acceptReminderAndStartExercise = (exerciseId?: string): boolean => {
+  const acceptReminderAndStartExercise = async (exerciseId?: string): Promise<boolean> => {
     if (phase.value !== 'reminding' || !activeReminder.value) return false
+    const remSnapshot = activeReminder.value
     const target =
       (exerciseId ? findExerciseById(exerciseId) : undefined) ??
-      findExerciseById(activeReminder.value.recommendedExerciseId) ??
+      findExerciseById(remSnapshot.recommendedExerciseId) ??
       exercises.value[0] ??
       DEFAULT_EXERCISES[0]
 
-    const { created, log } = recordReminderAction(activeReminder.value, 'accept')
-    if (!created && committedActivityActionKeys.has(`rem:${log.id}`)) {
+    const res = await recordReminderAction(remSnapshot, 'accept')
+    if (!res.ok || !res.log) return false
+    if (!res.created && committedActivityActionKeys.has(`rem:${res.log.id}`)) {
       return false
     }
 
     const countdownSec = getExerciseCountdownSeconds(target)
     activeExerciseSession.value = {
-      actionKey: `rem:${log.id}`,
-      sessionId: activeReminder.value.sessionId,
-      reminderId: log.id,
+      actionKey: `rem:${res.log.id}`,
+      sessionId: remSnapshot.sessionId,
+      reminderId: res.log.id,
       exercise: target,
       startedAt: new Date().toISOString(),
       totalSeconds: countdownSec,
       remainingSeconds: countdownSec,
       paused: false,
-      confirmed: committedActivityActionKeys.has(`rem:${log.id}`),
+      confirmed: committedActivityActionKeys.has(`rem:${res.log.id}`),
     }
     activeReminder.value = null
     phase.value = 'exercising'
@@ -738,17 +1141,11 @@ export function useStudyWellStore() {
     activeExerciseSession.value.paused = !activeExerciseSession.value.paused
   }
 
-  /**
-   * Contract B4 & B6:
-   * - Countdown must reach 0 before confirming completion (`remainingSeconds === 0`)
-   * - Strictly idempotent on `actionKey` & `reminderId` (spam clicks commit at most 1 record)
-   * - `durationSeconds` stores actual countdown seconds (demo: 5s, normal: exercise.durationSeconds)
-   */
-  const confirmCompleteExercise = (): {
+  const confirmCompleteExercise = async (): Promise<{
     committed: boolean
-    reason?: 'countdown_not_finished' | 'duplicate'
+    reason?: 'countdown_not_finished' | 'duplicate' | 'error'
     record?: ActivityRecord
-  } => {
+  }> => {
     const exSess = activeExerciseSession.value
     if (!exSess) return { committed: false, reason: 'duplicate' }
     if (exSess.remainingSeconds > 0) {
@@ -756,19 +1153,18 @@ export function useStudyWellStore() {
     }
     if (
       exSess.confirmed ||
+      inFlightActivityKeys.has(exSess.actionKey) ||
       committedActivityActionKeys.has(exSess.actionKey) ||
       (exSess.reminderId && activities.value.some((a) => a.reminderId === exSess.reminderId))
     ) {
       return { committed: false, reason: 'duplicate' }
     }
 
-    committedActivityActionKeys.add(exSess.actionKey)
-    exSess.confirmed = true
-
+    inFlightActivityKeys.add(exSess.actionKey)
     const nowIso = new Date().toISOString()
     const newRecord: ActivityRecord = {
       id: makeId('act'),
-      userId: userIdFor(mode.value),
+      userId: currentActiveUserId(),
       source: mode.value,
       sessionId: exSess.sessionId,
       reminderId: exSess.reminderId,
@@ -781,15 +1177,30 @@ export function useStudyWellStore() {
       updatedAt: nowIso,
     }
 
-    activities.value = [newRecord, ...activities.value]
-    persistActivities()
+    try {
+      let savedRecord = newRecord
+      if (backendAvailable.value) {
+        savedRecord = await createActivityApi(newRecord)
+        void refreshServerStats()
+      }
 
-    clearTick()
-    activeExerciseSession.value = null
-    currentSession.value = null
-    phase.value = 'idle'
-    syncIdleClock()
-    return { committed: true, record: newRecord }
+      committedActivityActionKeys.add(exSess.actionKey)
+      exSess.confirmed = true
+      activities.value = [savedRecord, ...activities.value]
+      persistLocalActivities()
+
+      clearTick()
+      activeExerciseSession.value = null
+      currentSession.value = null
+      phase.value = 'idle'
+      syncIdleClock()
+      return { committed: true, record: savedRecord }
+    } catch (err) {
+      reportBackendFailure(err)
+      return { committed: false, reason: 'error' }
+    } finally {
+      inFlightActivityKeys.delete(exSess.actionKey)
+    }
   }
 
   const cancelExerciseWithoutLogging = () => {
@@ -800,23 +1211,24 @@ export function useStudyWellStore() {
     syncIdleClock()
   }
 
-  // Activity record CRUD (manual add / edit / delete -> instant reactive recalculation)
-  const addManualActivity = (payload: {
+  // Activity record CRUD (strictly persisted in backend mode; NO silent local fallback!)
+  const addManualActivity = async (payload: {
     exerciseId: string
     exerciseTitle: string
     completedDate: string // YYYY-MM-DD (UTC+8)
     durationSeconds: number
-  }): ActivityRecord => {
+  }): Promise<ActivityRecord | null> => {
     const nowTime = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(11, 19)
     const completedAt = new Date(`${payload.completedDate}T${nowTime}+08:00`).toISOString()
+    const safeDuration = Math.max(0, Math.floor(payload.durationSeconds))
     const startedAt = new Date(
-      new Date(completedAt).getTime() - Math.max(1, payload.durationSeconds) * 1000
+      new Date(completedAt).getTime() - Math.max(1, safeDuration) * 1000
     ).toISOString()
     const nowIso = new Date().toISOString()
 
     const rec: ActivityRecord = {
       id: makeId('act'),
-      userId: userIdFor(mode.value),
+      userId: currentActiveUserId(),
       source: mode.value,
       sessionId: null,
       reminderId: null,
@@ -824,18 +1236,33 @@ export function useStudyWellStore() {
       exerciseTitle: payload.exerciseTitle,
       startedAt,
       completedAt,
-      durationSeconds: Math.max(0, Math.floor(payload.durationSeconds)),
+      durationSeconds: safeDuration,
       createdAt: nowIso,
       updatedAt: nowIso,
     }
+
+    if (backendAvailable.value) {
+      try {
+        const saved = await createActivityApi(rec)
+        activities.value = [saved, ...activities.value].sort((a, b) =>
+          (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt)
+        )
+        void refreshServerStats()
+        return saved
+      } catch (err) {
+        reportBackendFailure(err)
+        return null
+      }
+    }
+
     activities.value = [rec, ...activities.value].sort((a, b) =>
       (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt)
     )
-    persistActivities()
+    persistLocalActivities()
     return rec
   }
 
-  const updateActivityRecord = (
+  const updateActivityRecord = async (
     id: string,
     patch: {
       exerciseId?: string
@@ -843,46 +1270,93 @@ export function useStudyWellStore() {
       completedAt?: string | null
       durationSeconds?: number
     }
-  ) => {
-    const nowIso = new Date().toISOString()
-    activities.value = activities.value
-      .map((item) => {
-        if (item.id !== id) return item
-        const nextExId = patch.exerciseId ?? item.exerciseId
-        const matchedEx = findExerciseById(nextExId)
-        const nextTitle =
-          patch.exerciseTitle ?? (patch.exerciseId && matchedEx ? matchedEx.title : item.exerciseTitle)
-        const nextDuration =
-          patch.durationSeconds !== undefined
-            ? Math.max(0, Math.floor(patch.durationSeconds))
-            : item.durationSeconds
-        const nextCompletedAt =
-          patch.completedAt !== undefined ? patch.completedAt : item.completedAt
-        const nextStartedAt =
-          nextCompletedAt && nextCompletedAt < item.startedAt
-            ? new Date(new Date(nextCompletedAt).getTime() - nextDuration * 1000).toISOString()
-            : item.startedAt
+  ): Promise<boolean> => {
+    const existing = activities.value.find((item) => item.id === id)
+    if (!existing) return false
 
-        return {
-          ...item,
+    const nextExId = patch.exerciseId ?? existing.exerciseId
+    const matchedEx = findExerciseById(nextExId)
+    const nextTitle =
+      patch.exerciseTitle ?? (patch.exerciseId && matchedEx ? matchedEx.title : existing.exerciseTitle)
+    const nextDuration =
+      patch.durationSeconds !== undefined
+        ? Math.max(0, Math.floor(patch.durationSeconds))
+        : existing.durationSeconds
+    const nextCompletedAt =
+      patch.completedAt !== undefined ? patch.completedAt : existing.completedAt
+    const nextStartedAt =
+      nextCompletedAt && nextCompletedAt < existing.startedAt
+        ? new Date(new Date(nextCompletedAt).getTime() - nextDuration * 1000).toISOString()
+        : existing.startedAt
+
+    if (backendAvailable.value) {
+      try {
+        const saved = await patchActivityApi(id, {
           exerciseId: nextExId,
           exerciseTitle: nextTitle,
-          durationSeconds: nextDuration,
           startedAt: nextStartedAt,
           completedAt: nextCompletedAt,
-          updatedAt: nowIso,
-        }
-      })
+          durationSeconds: nextDuration,
+        })
+        activities.value = activities.value
+          .map((item) => (item.id === id ? saved : item))
+          .sort((a, b) => (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt))
+        void refreshServerStats()
+        return true
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    }
+
+    const nowIso = new Date().toISOString()
+    activities.value = activities.value
+      .map((item) =>
+        item.id !== id
+          ? item
+          : {
+              ...item,
+              exerciseId: nextExId,
+              exerciseTitle: nextTitle,
+              durationSeconds: nextDuration,
+              startedAt: nextStartedAt,
+              completedAt: nextCompletedAt,
+              updatedAt: nowIso,
+            }
+      )
       .sort((a, b) => (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt))
-    persistActivities()
+    persistLocalActivities()
+    return true
   }
 
-  const deleteActivityRecord = (id: string) => {
+  const deleteActivityRecord = async (id: string): Promise<boolean> => {
+    if (backendAvailable.value) {
+      try {
+        await deleteActivityApi(id)
+        activities.value = activities.value.filter((a) => a.id !== id)
+        void refreshServerStats()
+        return true
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    }
+
     activities.value = activities.value.filter((a) => a.id !== id)
-    persistActivities()
+    persistLocalActivities()
+    return true
   }
 
-  const deleteStudySession = (id: string) => {
+  const deleteStudySession = async (id: string): Promise<boolean> => {
+    if (backendAvailable.value) {
+      try {
+        await deleteSessionApi(id)
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    }
+
     const deletedReminderIds = new Set(
       reminders.value.filter((r) => r.sessionId === id).map((r) => r.id)
     )
@@ -906,23 +1380,44 @@ export function useStudyWellStore() {
     for (const rid of deletedReminderIds) {
       committedActivityActionKeys.delete(`rem:${rid}`)
     }
-    persistSessions()
-    persistReminders()
-    persistActivities()
+
+    if (backendAvailable.value) {
+      void refreshServerStats()
+    } else {
+      persistLocalSessions()
+      persistLocalReminders()
+      persistLocalActivities()
+    }
+    return true
   }
 
-  const deleteReminderLog = (id: string) => {
+  const deleteReminderLog = async (id: string): Promise<boolean> => {
+    if (backendAvailable.value) {
+      try {
+        await deleteReminderApi(id)
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    }
+
     reminders.value = reminders.value.filter((r) => r.id !== id)
     const nowIso = new Date().toISOString()
     activities.value = activities.value.map((a) =>
       a.reminderId === id ? { ...a, reminderId: null, updatedAt: nowIso } : a
     )
     committedActivityActionKeys.delete(`rem:${id}`)
-    persistReminders()
-    persistActivities()
+
+    if (backendAvailable.value) {
+      void refreshServerStats()
+    } else {
+      persistLocalReminders()
+      persistLocalActivities()
+    }
+    return true
   }
 
-  // Lightweight Management Preview CRUD (never mutates DEFAULT_EXERCISES constant)
+  // Lightweight Management Preview CRUD (local browser preview only)
   const addLocalPreviewExercise = (payload: Omit<ExerciseItem, 'id' | 'isBuiltIn'>) => {
     const newItem: ExerciseItem = {
       ...payload,
@@ -945,7 +1440,10 @@ export function useStudyWellStore() {
         custom: exerciseOverlay.value.custom.map((e) => (e.id === id ? { ...e, ...patch } : e)),
       }
     } else {
-      const base = exerciseOverlay.value.overrides[id] ?? DEFAULT_EXERCISES.find((e) => e.id === id)
+      const base =
+        exerciseOverlay.value.overrides[id] ??
+        serverExercises.value.find((e) => e.id === id) ??
+        DEFAULT_EXERCISES.find((e) => e.id === id)
       if (base) {
         exerciseOverlay.value = {
           ...exerciseOverlay.value,
@@ -980,8 +1478,24 @@ export function useStudyWellStore() {
     persistExerciseOverlay()
   }
 
-  // Contract §5.4: Independent Reset & Clear Actions
-  const resetDemoDataOnly = () => {
+  // Independent Reset & Clear Actions
+  const resetDemoDataOnly = async (): Promise<boolean> => {
+    if (backendAvailable.value) {
+      const targetUid = activeUserIdFor('demo')
+      try {
+        await resetUserDataApi(targetUid, 'demo', 'reseed')
+        writeRaw(demoBootKey(targetUid), 'seeded')
+        if (mode.value === 'demo') {
+          resetInFlightTimerState()
+          await hydrateFromBackend()
+        }
+        return true
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    }
+
     writeJson(keyFor('demo', 'settings'), defaultSettingsFor('demo'))
     writeJson(keyFor('demo', 'sessions'), clone(INITIAL_DEMO_SESSIONS))
     writeJson(keyFor('demo', 'reminders'), clone(INITIAL_DEMO_REMINDERS))
@@ -989,62 +1503,153 @@ export function useStudyWellStore() {
     writeJson(keyFor('demo', 'feedbacks'), [])
 
     if (mode.value === 'demo') {
-      clearTick()
-      phase.value = 'idle'
-      currentSession.value = null
-      activeReminder.value = null
-      activeExerciseSession.value = null
-      snoozeRemainingSeconds.value = 0
-      committedReminderKeys.clear()
-      committedActivityActionKeys.clear()
-      loadModeData('demo')
+      resetInFlightTimerState()
+      loadLocalModeData('demo')
     }
+    return true
   }
 
-  /**
-   * Contract §5.2 & §5.4:
-   * Explicitly writes `'[]'` to target mode's sessions/reminders/activities/feedbacks
-   * while keeping settings intact and NEVER touching the other mode!
-   */
-  const clearModeDataOnly = (targetMode: AppMode) => {
+  const clearModeDataOnly = async (targetMode: AppMode): Promise<boolean> => {
+    if (backendAvailable.value) {
+      const targetUid = activeUserIdFor(targetMode)
+      try {
+        await resetUserDataApi(targetUid, targetMode, 'clear')
+        if (targetMode === 'demo') {
+          writeRaw(demoBootKey(targetUid), 'cleared')
+        }
+        if (mode.value === targetMode) {
+          resetInFlightTimerState()
+          sessions.value = []
+          reminders.value = []
+          activities.value = []
+          feedbacks.value = []
+          committedReminderKeys.clear()
+          committedActivityActionKeys.clear()
+          syncIdleClock()
+          void refreshServerStats()
+        }
+        return true
+      } catch (err) {
+        reportBackendFailure(err)
+        return false
+      }
+    }
+
     writeJson(keyFor(targetMode, 'sessions'), [])
     writeJson(keyFor(targetMode, 'reminders'), [])
     writeJson(keyFor(targetMode, 'activities'), [])
     writeJson(keyFor(targetMode, 'feedbacks'), [])
 
     if (mode.value === targetMode) {
-      clearTick()
-      phase.value = 'idle'
-      currentSession.value = null
-      activeReminder.value = null
-      activeExerciseSession.value = null
-      snoozeRemainingSeconds.value = 0
+      resetInFlightTimerState()
       sessions.value = []
       reminders.value = []
       activities.value = []
       feedbacks.value = []
       syncIdleClock()
     }
+    return true
   }
 
-  const resetCurrentModeSettingsOnly = () => {
-    settings.value = defaultSettingsFor(mode.value)
-    persistSettings()
-    syncIdleClock()
+  const resetCurrentModeSettingsOnly = async (): Promise<boolean> => {
+    const defaults = defaultSettingsFor(mode.value, currentActiveUserId())
+    const patch: Partial<UserSetting> =
+      mode.value === 'demo'
+        ? {
+            demoFocusSeconds: defaults.demoFocusSeconds,
+            demoSnoozeSeconds: defaults.demoSnoozeSeconds,
+            reminderEnabled: defaults.reminderEnabled,
+            soundEnabled: defaults.soundEnabled,
+          }
+        : {
+            normalFocusMinutes: defaults.normalFocusMinutes,
+            normalSnoozeMinutes: defaults.normalSnoozeMinutes,
+            reminderEnabled: defaults.reminderEnabled,
+            soundEnabled: defaults.soundEnabled,
+          }
+    return updateSettings(patch)
   }
 
-  const addFeedback = (content: string, rating: number | null) => {
+  const addFeedback = async (
+    content: string,
+    rating: number | null
+  ): Promise<UserFeedback | null> => {
+    const trimmed = content.trim()
+    if (!trimmed) return null
+
+    if (backendAvailable.value) {
+      try {
+        const saved = await createFeedbackApi({
+          id: makeId('fb'),
+          userId: currentActiveUserId(),
+          source: mode.value,
+          rating,
+          content: trimmed,
+        })
+        feedbacks.value = [saved, ...feedbacks.value]
+        return saved
+      } catch (err) {
+        reportBackendFailure(err)
+        return null
+      }
+    }
+
     const item: UserFeedback = {
       id: makeId('fb'),
-      userId: userIdFor(mode.value),
+      userId: guestUserIdFor(mode.value),
       source: mode.value,
       rating,
-      content: content.trim(),
+      content: trimmed,
       createdAt: new Date().toISOString(),
     }
     feedbacks.value = [item, ...feedbacks.value]
-    persistFeedbacks()
+    persistLocalFeedbacks()
     return item
+  }
+
+  // Auth actions (only active in Backend Persistence Mode)
+  const loginWithPassword = async (username: string, password: string): Promise<AuthUser> => {
+    const res = await loginAccount({ username, password })
+    authUser.value = res.user
+    resetInFlightTimerState()
+    await hydrateFromBackend()
+    return res.user
+  }
+
+  const registerStudent = async (
+    username: string,
+    password: string,
+    displayName?: string
+  ): Promise<AuthUser> => {
+    const res = await registerAccount({ username, password, displayName })
+    authUser.value = res.user
+    resetInFlightTimerState()
+    await hydrateFromBackend()
+    return res.user
+  }
+
+  const logoutAccount = async (): Promise<void> => {
+    try {
+      await logoutAccountApi()
+    } catch {
+      // Even if logout call fails due to disconnect, clear client identity cleanly
+    }
+    authUser.value = null
+    resetInFlightTimerState()
+    await hydrateFromBackend()
+  }
+
+  const retryBackendConnection = async (): Promise<boolean> => {
+    const ok = await checkBackendHealth(2000)
+    if (!ok) {
+      backendDisconnected.value = true
+      backendErrorMessage.value = SERVICE_UNAVAILABLE_MESSAGE
+      return false
+    }
+    backendDisconnected.value = false
+    backendErrorMessage.value = ''
+    await hydrateFromBackend()
+    return true
   }
 
   // Contract §4.2: Real-time derived DailyStats for last 7 days (Asia/Shanghai UTC+8)
@@ -1101,7 +1706,6 @@ export function useStudyWellStore() {
       breakCompletionRate: null,
     }
 
-    // Also include all records in current mode for total counts
     const validSessions = sessions.value.filter(
       (s) => (s.status === 'completed' || s.status === 'ended') && s.elapsedFocusSeconds > 0
     )
@@ -1175,6 +1779,14 @@ export function useStudyWellStore() {
   })
 
   return {
+    backendAvailable,
+    backendChecked,
+    backendDisconnected,
+    backendErrorMessage,
+    isHydrating,
+    authUser,
+    isAdmin,
+    activeUserId,
     mode,
     isDemoMode,
     settings,
@@ -1192,6 +1804,7 @@ export function useStudyWellStore() {
     activeReminder,
     activeExerciseSession,
     dailyStats7d,
+    serverDailyStats7d,
     overallSummary,
     categoryDistribution,
     findExerciseById,
@@ -1223,5 +1836,11 @@ export function useStudyWellStore() {
     clearModeDataOnly,
     resetCurrentModeSettingsOnly,
     addFeedback,
+    loginWithPassword,
+    registerStudent,
+    logoutAccount,
+    refreshExercisesFromBackend,
+    retryBackendConnection,
+    hydrateFromBackend,
   }
 }

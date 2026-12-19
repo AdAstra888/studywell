@@ -158,34 +158,44 @@ const openEditModal = (rec: ActivityRecord) => {
   editorOpen.value = true
 }
 
-const handleDeleteActivity = (rec: ActivityRecord) => {
-  store.deleteActivityRecord(rec.id)
-  showToast(`已删除活动记录「${rec.exerciseTitle}」，达标率与图表已立即重算`, 'warning')
+const handleDeleteActivity = async (rec: ActivityRecord) => {
+  const ok = await store.deleteActivityRecord(rec.id)
+  if (ok) {
+    showToast(`已删除活动记录「${rec.exerciseTitle}」，达标率与图表已立即重算`, 'warning')
+  }
 }
 
-const handleDeleteSession = (id: string) => {
-  store.deleteStudySession(id)
-  showToast('已删除专注会话及其关联提醒，统计与图表已实时同步', 'warning')
+const handleDeleteSession = async (id: string) => {
+  const ok = await store.deleteStudySession(id)
+  if (ok) {
+    showToast('已删除专注会话及其关联提醒，统计与图表已实时同步', 'warning')
+  }
 }
 
-const handleDeleteReminder = (id: string) => {
-  store.deleteReminderLog(id)
-  showToast('已删除提醒日志，达标率与统计已实时同步', 'warning')
+const handleDeleteReminder = async (id: string) => {
+  const ok = await store.deleteReminderLog(id)
+  if (ok) {
+    showToast('已删除提醒日志，达标率与统计已实时同步', 'warning')
+  }
 }
 
-const handleClearCurrent = () => {
-  store.clearModeDataOnly(store.mode.value)
-  showToast(
-    store.isDemoMode.value
-      ? '已清空演示示例数据（刷新后仍保持空态，正常模式不受影响）'
-      : '已清空正常模式记录（演示模式示例数据不受影响）',
-    'info'
-  )
+const handleClearCurrent = async () => {
+  const ok = await store.clearModeDataOnly(store.mode.value)
+  if (ok) {
+    showToast(
+      store.isDemoMode.value
+        ? '已清空演示示例数据（刷新后仍保持空态，正常模式不受影响）'
+        : '已清空正常模式记录（演示模式示例数据不受影响）',
+      'info'
+    )
+  }
 }
 
-const handleResetDemo = () => {
-  store.resetDemoDataOnly()
-  showToast('已重置演示示例数据（恢复 10 条会话 / 11 条提醒 / 6 条活动，达标率 66.7%）', 'success')
+const handleResetDemo = async () => {
+  const ok = await store.resetDemoDataOnly()
+  if (ok) {
+    showToast('已重置演示示例数据（恢复 10 条会话 / 11 条提醒 / 6 条活动，达标率 66.7%）', 'success')
+  }
 }
 
 const formatShanghaiDateTime = (iso: string | null) => {
