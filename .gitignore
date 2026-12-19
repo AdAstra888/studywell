@@ -15,6 +15,16 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
+
+# SQLite & runtime data
+*.db
+*.db-shm
+*.db-wal
+SourceCode/backend/data/
+
+# TypeScript incremental build info
+*.tsbuildinfo
 
 # OS & editor files
 .DS_Store
