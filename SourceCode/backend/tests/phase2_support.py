@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -23,6 +24,51 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+
+_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(
+            r'("(?:token|password|new_password|password_hash|passwordHash|'
+            r'secret|jwt_secret|JWT_SECRET|access_token|accessToken)"\s*:\s*)"[^"]*"'
+        ),
+        r'\1"<REDACTED>"',
+    ),
+    (
+        re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer\s+)?[^\s\"',}\r\n]+"),
+        r"\1<REDACTED>",
+    ),
+    (
+        re.compile(r"(?i)(cookie\s*[:=]\s*)[^\r\n]+"),
+        r"\1<REDACTED>",
+    ),
+    (
+        re.compile(r"(?i)(studywell_token=)[^;\s\"']+"),
+        r"\1<REDACTED>",
+    ),
+    (
+        re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"),
+        r"\1<REDACTED>",
+    ),
+    (
+        re.compile(
+            r"(?i)(STUDYWELL_(?:JWT_SECRET|ADMIN_PASSWORD|ADMIN_USERNAME)=)[^\s\"']+"
+        ),
+        r"\1<REDACTED>",
+    ),
+    (
+        re.compile(r"(?i)(\"(?:username)\"\s*:\s*)\"[^\"]*\""),
+        r'\1"<REDACTED>"',
+    ),
+]
+
+
+def sanitize_sensitive_text(text: str) -> str:
+    """脱敏：去除响应/日志中的凭据、Token、Cookie、密钥与密码字段。"""
+    result = text
+    for pattern, replacement in _SECRET_PATTERNS:
+        result = pattern.sub(replacement, result)
+    return result
 
 
 def resolve_backend_dir() -> Path | None:
@@ -119,7 +165,7 @@ class ServerHandle:
             text = self._log_files[-1].read_text(encoding="utf-8", errors="replace")
         except OSError:
             return ""
-        return text[-limit:]
+        return sanitize_sensitive_text(text[-limit:])
 
     def start(self) -> "ServerHandle":
         if self.process is not None and self.process.poll() is None:
@@ -272,18 +318,21 @@ def resp_json(resp) -> Any:
         return resp.json()
     except Exception as exc:  # pragma: no cover - 失败路径用于输出真实响应
         raise AssertionError(
-            f"响应不是合法 JSON: status={resp.status_code}, body={resp.text[:800]}"
+            "响应不是合法 JSON: "
+            f"status={resp.status_code}, body={sanitize_sensitive_text(resp.text[:800])}"
         ) from exc
 
 
-def assert_status(resp, expected) -> None:
+def assert_status(resp, expected, message: str | None = None) -> None:
     if isinstance(expected, (tuple, list, set, frozenset)):
         ok = resp.status_code in expected
     else:
         ok = resp.status_code == expected
     if not ok:
+        prefix = f"{message}；" if message else ""
         raise AssertionError(
-            f"期望状态码 {expected}，实际 {resp.status_code}，响应: {resp.text[:1200]}"
+            f"{prefix}期望状态码 {expected}，实际 {resp.status_code}，响应: "
+            f"{sanitize_sensitive_text(resp.text[:1200])}"
         )
 
 
@@ -304,13 +353,17 @@ def extract_list(payload: Any, *keys: str) -> list:
             value = payload.get(key)
             if isinstance(value, list):
                 return value
-    raise AssertionError(f"期望数组响应或包含列表字段 {keys}，实际: {payload!r}")
+    raise AssertionError(
+        f"期望数组响应或包含列表字段 {keys}，实际: "
+        f"{sanitize_sensitive_text(repr(payload))}"
+    )
 
 
 def assert_no_password_fields(payload: Any) -> None:
     text = str(payload)
-    assert "password_hash" not in text, f"响应不应包含 password_hash: {text[:800]}"
-    assert "passwordHash" not in text, f"响应不应包含 passwordHash: {text[:800]}"
+    safe_text = sanitize_sensitive_text(text[:800])
+    assert "password_hash" not in text, f"响应不应包含 password_hash: {safe_text}"
+    assert "passwordHash" not in text, f"响应不应包含 passwordHash: {safe_text}"
 
 
 @dataclass

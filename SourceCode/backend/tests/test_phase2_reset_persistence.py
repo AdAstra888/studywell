@@ -100,6 +100,18 @@ def test_reset_demo_and_normal_isolation_and_validation(phase2_server):
         )
         assert_status(created, 201)
 
+        custom_demo_user_setting = _setting_payload(
+            normalFocusMinutes=30,
+            normalSnoozeMinutes=4,
+            demoFocusSeconds=9,
+            demoSnoozeSeconds=6,
+        )
+        put_demo_setting = guest.put(
+            "/api/v1/users/demo-user/setting",
+            json=custom_demo_user_setting,
+        )
+        assert_status(put_demo_setting, 200)
+
         clear_demo_user = guest.post(
             "/api/v1/users/demo-user/data/reset",
             json={"source": "demo", "action": "clear"},
@@ -115,6 +127,11 @@ def test_reset_demo_and_normal_isolation_and_validation(phase2_server):
             )
             == []
         )
+        demo_setting_after_clear = resp_json(
+            guest.get("/api/v1/users/demo-user/setting")
+        )
+        for key, value in custom_demo_user_setting.items():
+            assert demo_setting_after_clear[key] == value, "demo/clear 应保持当前设置"
 
         # 正常用户数据在演示示例被清空/重置前后保持不变。
         normal_user_session = f"sess_normal_{secrets.token_hex(4)}"
@@ -327,8 +344,17 @@ def test_reset_demo_and_normal_isolation_and_validation(phase2_server):
                 token=student_a.token,
             )
         )
-        assert setting_after_reseed["normalFocusMinutes"] == 45
-        assert setting_after_reseed["normalSnoozeMinutes"] == 5
+        # 普通学生账户的 user_setting 为单行同时保存两模式设置：
+        # demo/reseed 仅恢复演示字段与提醒/声音开关，保留正常模式的专注/延后设置
+        # （与 docs/spec/data-and-api.md §3.9、§5.4「不影响正常模式当前设置」一致）。
+        assert (
+            setting_after_reseed["normalFocusMinutes"]
+            == custom_setting_1["normalFocusMinutes"]
+        )
+        assert (
+            setting_after_reseed["normalSnoozeMinutes"]
+            == custom_setting_1["normalSnoozeMinutes"]
+        )
         assert setting_after_reseed["demoFocusSeconds"] == 10
         assert setting_after_reseed["demoSnoozeSeconds"] == 5
         assert setting_after_reseed["reminderEnabled"] is True
@@ -458,6 +484,7 @@ def test_reset_demo_and_normal_isolation_and_validation(phase2_server):
 def test_restart_persists_sqlite_data_and_cleared_state(phase2_server):
     server = phase2_server
     student = register_student(server)
+    second_student = register_student(server)
     session_id = f"sess_{secrets.token_hex(5)}"
     reminder_id = f"rem_{secrets.token_hex(5)}"
     activity_id = f"act_{secrets.token_hex(5)}"
@@ -711,3 +738,168 @@ def test_restart_persists_sqlite_data_and_cleared_state(phase2_server):
             )
             == []
         )
+
+        # ---------- 重启后的越权边界：第二个学生与独立游客会话 ----------
+        # 第二个学生：旧 Token（同一 JWT 密钥）与重新登录均可用，但不能读写他人记录。
+        b_old_me = client.get("/api/v1/auth/me", token=second_student.token)
+        assert_status(b_old_me, 200)
+        b_old_data = resp_json(b_old_me)
+        assert b_old_data["authenticated"] is True
+        assert b_old_data["user"]["id"] == second_student.id
+
+        b_login_payload = login_account(
+            server,
+            second_student.username,
+            second_student.password,
+        )
+        assert b_login_payload["user"]["id"] == second_student.id
+        b_new_token = b_login_payload["token"]
+
+        for label, b_token in (
+            ("旧Token", second_student.token),
+            ("重新登录Token", b_new_token),
+        ):
+            assert_status(
+                client.get(
+                    "/api/v1/sessions",
+                    token=b_token,
+                    params={"userId": student.id, "source": "normal"},
+                ),
+                403,
+                f"重启后第二个学生{label}读取他人会话应返回 403",
+            )
+            assert_status(
+                client.get(
+                    "/api/v1/stats/daily",
+                    token=b_token,
+                    params={"userId": student.id, "source": "normal"},
+                ),
+                403,
+            )
+            assert_status(
+                client.get(
+                    f"/api/v1/users/{student.id}/setting",
+                    token=b_token,
+                ),
+                403,
+            )
+            assert_status(
+                client.patch(
+                    f"/api/v1/sessions/{session_id}",
+                    token=b_token,
+                    json={"status": "ended", "elapsedFocusSeconds": 1},
+                ),
+                403,
+            )
+            assert_status(
+                client.delete(f"/api/v1/reminders/{reminder_id}", token=b_token),
+                403,
+            )
+            assert_status(
+                client.patch(
+                    f"/api/v1/activities/{activity_id}",
+                    token=b_token,
+                    json={"durationSeconds": 999},
+                ),
+                403,
+            )
+            assert_status(
+                client.get(
+                    "/api/v1/feedbacks",
+                    token=b_token,
+                    params={"userId": student.id, "source": "normal"},
+                ),
+                403,
+            )
+            assert_status(
+                client.post(
+                    "/api/v1/sessions",
+                    token=b_token,
+                    json={
+                        "id": f"sess_cross_{secrets.token_hex(4)}",
+                        "userId": student.id,
+                        "source": "normal",
+                        "status": "running",
+                        "plannedFocusSeconds": 60,
+                        "elapsedFocusSeconds": 0,
+                        "startedAt": "2026-12-17T04:00:00.000Z",
+                    },
+                ),
+                403,
+            )
+
+        # 独立游客会话（无 Token、无 Cookie）：不能读取或写入已注册学生数据。
+        with new_client(server) as guest:
+            guest_me = guest.get("/api/v1/auth/me")
+            assert_status(guest_me, 200)
+            assert resp_json(guest_me) == {"authenticated": False, "user": None}
+            assert_status(
+                guest.get(
+                    "/api/v1/sessions",
+                    params={"userId": student.id, "source": "normal"},
+                ),
+                401,
+            )
+            assert_status(
+                guest.get(
+                    "/api/v1/stats/daily",
+                    params={"userId": student.id, "source": "normal"},
+                ),
+                401,
+            )
+            assert_status(
+                guest.get(f"/api/v1/users/{student.id}/setting"),
+                401,
+            )
+            assert_status(
+                guest.get(
+                    "/api/v1/feedbacks",
+                    params={"userId": student.id, "source": "normal"},
+                ),
+                401,
+            )
+            assert_status(
+                guest.post(
+                    "/api/v1/sessions",
+                    json={
+                        "id": f"sess_guest_cross_{secrets.token_hex(4)}",
+                        "userId": student.id,
+                        "source": "normal",
+                        "status": "running",
+                        "plannedFocusSeconds": 60,
+                        "elapsedFocusSeconds": 0,
+                        "startedAt": "2026-12-17T04:00:00.000Z",
+                    },
+                ),
+                401,
+            )
+            assert_status(
+                guest.patch(
+                    f"/api/v1/sessions/{session_id}",
+                    json={"status": "ended", "elapsedFocusSeconds": 1},
+                ),
+                401,
+            )
+            assert_status(
+                guest.delete(f"/api/v1/activities/{activity_id}"),
+                401,
+            )
+
+        # 越权尝试后 A 的数据仍完整。
+        sessions_after_attacks = _get_list(
+            client,
+            "/api/v1/sessions",
+            login_token,
+            userId=student.id,
+            source="normal",
+        )
+        assert [item["id"] for item in sessions_after_attacks] == [session_id]
+        activities_after_attacks = _get_list(
+            client,
+            "/api/v1/activities",
+            login_token,
+            userId=student.id,
+            source="normal",
+        )
+        assert len(activities_after_attacks) == 1
+        assert activities_after_attacks[0]["id"] == activity_id
