@@ -1,6 +1,6 @@
 # StudyWell（学憩）第二阶段运行与测试指南（初版）
 
-> 文档状态：初版（静态原型运行方式已按仓库现状整理；第一阶段独立 SQLite 测试已通过；全栈版启动与接口约定已对齐并写入本文档与预写用例，待 `feat/v2-fullstack` 明确 commit SHA 后实跑核验并回填证据）
+> 文档状态：已实跑（静态原型运行方式已按仓库现状整理；第一阶段 SQLite 测试与第二阶段真实 HTTP 接口测试已在临时组合环境完成实跑：应用提交 `feat/v2-fullstack` @ `ba5e1941531999099251abea70227626c629fa15`、测试提交 `feat/v2-tests` @ `6d5ffea6732378911ecfe18b9d788d16fd6f17d0`，52 passed / 0 failed / 0 skipped；详见 [`docs/v2/test-report.md`](test-report.md)）
 >
 > 适用对象：需要运行 StudyWell（学憩）原型或全栈版、执行独立验收测试的开发与测试人员
 >
@@ -59,7 +59,7 @@ npm run preview  # 本地预览生产构建（访问 /studywell/）
 
 ## 三、全栈版启动与运行
 
-> 说明：以下启动方式、依赖、临时数据库与接口约定已与全栈实现对齐，可直接用于准备第二阶段验收；当前 `feat/v2-tests` 分支中尚未包含全栈实现，实际启动与实跑需等待 `feat/v2-fullstack` 明确 commit SHA（验收记录待回填）。
+> 说明：以下启动方式、依赖、临时数据库与接口约定已与全栈实现对齐，并已按应用提交 `feat/v2-fullstack` @ `ba5e1941531999099251abea70227626c629fa15` 在仓库外临时组合环境完成真实启动与接口实跑（52 passed / 0 failed / 0 skipped，详见 [`docs/v2/test-report.md`](test-report.md)）。当前 `feat/v2-tests` 分支本身不含实现代码；需体验完整服务时按上述提交组合运行。
 
 ### 3.1 入口、启动与端口
 
@@ -116,14 +116,15 @@ npm run preview  # 本地预览生产构建（访问 /studywell/）
 
 沿用 [`docs/spec/data-and-api.md`](../spec/data-and-api.md)：设置、动作库、专注会话、提醒日志、活动记录、每日统计、反馈与数据重置接口路径与语义不变（含幂等、非法状态流转 `409`、删除级联与 `SET NULL`、UTC+8 连续自然日统计、`demo` / `normal` 隔离与清空后重启不回填等）。
 
-### 3.6 验收提交待回填
+### 3.6 已实跑验收记录
 
-| 待回填项 | 内容 | 当前状态 |
-| :--- | :--- | :--- |
-| 验收 commit SHA | `feat/v2-fullstack` 的明确提交 SHA | 待回填 |
-| 实跑命令与完整输出 | 组合环境测试命令、通过/失败数量与失败堆栈 | 待回填 |
-
-在 `feat/v2-fullstack` 明确提交实跑完成前，验收矩阵中的 HTTP 条目保持「待实跑」，不得标记通过。
+| 项目 | 内容 |
+| :--- | :--- |
+| 应用提交 | `feat/v2-fullstack` @ `ba5e1941531999099251abea70227626c629fa15` |
+| 测试提交 | `feat/v2-tests` @ `6d5ffea6732378911ecfe18b9d788d16fd6f17d0`（测试用例与夹具提交；文档与本报告随后提交于同一分支） |
+| 实跑结果 | `52 passed, 0 failed, 0 skipped`（37 项 SQLite + 15 项真实 HTTP），37.18s |
+| 完整证据 | [`docs/v2/test-report.md`](test-report.md) 与 [`docs/v2/api-acceptance-matrix.md`](api-acceptance-matrix.md) |
+| 后续 | `feat/v2-tests` 合入 `feat/v2-fullstack` 后需按第 5 节命令再跑全套并更新报告与验收矩阵 |
 
 ---
 
@@ -178,13 +179,29 @@ macOS / Linux：
 python -m pytest SourceCode/backend/tests -q
 ```
 
-**实测记录（2026-12-19）**：Windows / Python 3.14.2 / pytest 9.2.0 / httpx 0.29.0，执行 `python -m pytest SourceCode/backend/tests -q` 输出 `37 passed, 15 skipped in 5.96s`：37 项第一阶段 SQLite 用例通过；15 项第二阶段真实 HTTP 用例因当前分支不含 `SourceCode/backend/app/main.py` 而显式跳过（不计为通过）。若希望连 `.pytest_cache` 也不在仓库目录生成，可追加 `-p no:cacheprovider`（或运行后删除 `.pytest_cache`）。测试数据库全部位于 pytest 的 `tmp_path`，运行后 `git status` 不应出现数据库文件。
+**实测记录（2026-12-19）**：
+
+```text
+仅在 feat/v2-tests 检出运行（缺少全栈 app/main.py）：
+python -m pytest SourceCode/backend/tests -q
+...........................sssssssssssssss..........                     [100%]
+37 passed, 15 skipped in 5.96s
+（37 项第一阶段通过；15 项第二阶段因缺少 app/main.py 显式跳过，不计为通过）
+
+临时组合环境实跑（应用 ba5e1941531999099251abea70227626c629fa15 + 本分支测试）：
+python -m pytest SourceCode/backend/tests -q
+....................................................                     [100%]
+52 passed in 37.18s
+（37 项第一阶段 + 15 项第二阶段全部实际执行通过，0 失败 0 跳过）
+```
+
+运行环境为 Windows / Python 3.14.2 / pytest 9.2.0 / httpx 0.29.0 / FastAPI 0.168.3 / uvicorn 0.58.0 / PyJWT 2.15.1 / bcrypt 5.1.0。若希望连 `.pytest_cache` 也不在仓库目录生成，可追加 `-p no:cacheprovider`（或运行后删除 `.pytest_cache`）。测试数据库全部位于 pytest 的 `tmp_path` 或仓库外临时目录，运行后 `git status` 不应出现数据库文件。
 
 ---
 
 ## 五、第二阶段独立测试指南（真实 HTTP 接口 + 真实 SQLite 临时库）
 
-> 第二阶段用例已预写在 `SourceCode/backend/tests/test_phase2_*.py`（共享支撑 `phase2_support.py`），覆盖验收矩阵 M-01 ~ M-12。待 `feat/v2-fullstack` 明确 commit SHA 到达后，在临时组合环境叠加运行并回填实跑结果；当前未实跑，不得标记通过。
+> 第二阶段用例位于 `SourceCode/backend/tests/test_phase2_*.py`（共享支撑 `phase2_support.py`），覆盖验收矩阵 M-01 ~ M-12。已基于应用提交 `ba5e1941531999099251abea70227626c629fa15` 在仓库外临时组合环境真实实跑并通过（15 项真实 HTTP + 37 项 SQLite = 52 passed）；完整报告见 [`docs/v2/test-report.md`](test-report.md)。集成版本合入后需再跑全套。
 
 ### 5.1 基本原则
 
@@ -195,63 +212,85 @@ python -m pytest SourceCode/backend/tests -q
 
 ### 5.2 准备临时环境与临时数据库
 
-1. 创建仓库外的临时运行目录（用于临时检出、虚拟环境与 SQLite 文件）：
+以下为本次实际执行的完整可复跑流程（Windows PowerShell；macOS / Linux 可按同样步骤替换临时目录、`python3` 与路径分隔符）：
 
-   Windows PowerShell：
+```powershell
+# 1. 在仓库外临时目录检出应用提交（不修改现有仓库）
+$runDir = Join-Path $env:TEMP ("studywell-v2-acceptance-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $runDir | Out-Null
+git init $runDir
+git -C $runDir remote add origin https://github.com/AdAstra888/studywell.git
+git -C $runDir -c http.sslBackend=openssl fetch origin feat/v2-fullstack
+git -C $runDir checkout ba5e1941531999099251abea70227626c629fa15
+if ((git -C $runDir rev-parse HEAD).Trim() -ne "ba5e1941531999099251abea70227626c629fa15") { throw "应用提交不一致" }
 
-   ```powershell
-   $runDir = Join-Path $env:TEMP ("studywell-v2-phase2-" + [guid]::NewGuid().ToString("N"))
-   New-Item -ItemType Directory -Path $runDir | Out-Null
-   ```
+# 2. 叠加 feat/v2-tests 的测试文件（仅测试目录，不修改实现代码）
+Copy-Item -Recurse -Force "<feat-v2-tests工作区>\SourceCode\backend\tests" "$runDir\SourceCode\backend\tests"
 
-   macOS / Linux：
+# 3. 在仓库外临时虚拟环境安装应用依赖与测试依赖
+$venv = "$runDir-venv"
+python -m venv $venv
+$py = Join-Path $venv "Scripts\python.exe"
+& $py -m pip install -r "$runDir\SourceCode\backend\requirements.txt" -r "$runDir\SourceCode\backend\tests\requirements-test.txt"
 
-   ```bash
-   RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/studywell-v2-phase2.XXXXXX")"
-   ```
+# 4. 进入临时组合目录运行全套测试
+Set-Location $runDir
+$env:PYTHONDONTWRITEBYTECODE = "1"
+& $py -m pytest SourceCode/backend/tests -q
+```
 
-2. 在临时目录检出 `feat/v2-fullstack` 的明确 commit（记录 commit SHA），并将本分支 `SourceCode/backend/tests` 目录完整叠加到该检出的 `SourceCode/backend/tests/`（仅测试文件，**不修改任何实现文件**）。注意保持仓库结构为 `<临时检出根>/SourceCode/backend/app/main.py` 与 `<临时检出根>/SourceCode/backend/tests/`；如需自定义路径，可设置 `STUDYWELL_BACKEND_DIR` 或 `STUDYWELL_REPO_ROOT`。
-3. 在临时虚拟环境安装后端依赖与测试依赖（不要写入仓库实现依赖）：
+说明：
 
-   Windows PowerShell：
-
-   ```powershell
-   python -m venv "$runDir\venv"
-   & "$runDir\venv\Scripts\python.exe" -m pip install -r SourceCode/backend/requirements.txt -r SourceCode/backend/tests/requirements-test.txt
-   ```
-
-   macOS / Linux：
-
-   ```bash
-   python3 -m venv "$RUN_DIR/venv"
-   "$RUN_DIR/venv/bin/python" -m pip install -r SourceCode/backend/requirements.txt -r SourceCode/backend/tests/requirements-test.txt
-   ```
-
-4. 无需手动启动服务：第二阶段 pytest 夹具会为每个用例启动独立 `uvicorn app.main:app` 子进程，并通过环境变量传入：临时 SQLite 文件路径 `STUDYWELL_DB_PATH`（位于 pytest `tmp_path`）、随机 `STUDYWELL_JWT_SECRET`、随机管理员 `STUDYWELL_ADMIN_USERNAME` / `STUDYWELL_ADMIN_PASSWORD`、临时前端 dist 目录 `STUDYWELL_FRONTEND_DIST`，端口使用本机空闲端口；服务日志写入临时目录，失败时随断言信息输出。
+- 临时组合目录需保持 `<临时检出根>/SourceCode/backend/app/main.py` 与 `<临时检出根>/SourceCode/backend/tests/` 结构；如需自定义路径，可设置 `STUDYWELL_BACKEND_DIR` 或 `STUDYWELL_REPO_ROOT`。
+- 无需手动启动服务：第二阶段 pytest 夹具会为每个用例启动独立 `uvicorn app.main:app` 子进程（工作目录 `SourceCode/backend`，仅监听 `127.0.0.1` 随机空闲端口），并通过环境变量传入：临时 SQLite 文件路径 `STUDYWELL_DB_PATH`（位于 pytest `tmp_path`）、随机 `STUDYWELL_JWT_SECRET`、`STUDYWELL_PORT`、随机管理员 `STUDYWELL_ADMIN_USERNAME` / `STUDYWELL_ADMIN_PASSWORD`、临时前端 dist 目录 `STUDYWELL_FRONTEND_DIST`；启动后轮询 `GET /api/v1/health` 至就绪，服务日志写入临时目录，失败时随断言信息输出脱敏摘要。
 
 ### 5.3 运行真实接口测试
 
 1. 在叠加了测试的临时检出根目录，使用临时虚拟环境执行：
 
-   ```bash
-   python -m pytest SourceCode/backend/tests -q
+   ```powershell
+   Set-Location $runDir
+   $env:PYTHONDONTWRITEBYTECODE = "1"
+   & $py -m pytest SourceCode/backend/tests -q
    ```
 
    只跑第二阶段用例可追加 `-k phase2`；若希望不生成 `.pytest_cache` 可追加 `-p no:cacheprovider`。
-2. 用例清单与验收矩阵对应关系：认证/游客/权限（`test_phase2_auth_and_guest.py`）、管理员动作库与反馈（`test_phase2_admin_and_feedback.py`）、设置/专注流程/统计/幂等（`test_phase2_business_flows.py`）、纠错与统计重算（`test_phase2_corrections_stats.py`）、重置隔离与重启持久化（`test_phase2_reset_persistence.py`）。在叠加了全栈实现的检出中，所有第二阶段用例都应实际执行（输出中不应出现这些用例的 `skipped`）；若当前检出缺少 `SourceCode/backend/app/main.py`，夹具会显式跳过并给出原因，跳过不计为通过。
-3. 保存完整命令与原始输出（含通过/失败数量与失败堆栈）；若存在失败，保留失败用例并在验收矩阵中如实标记「未通过」，记录缺陷现象与原始输出，不调整断言掩盖问题。
+2. 本次实跑完整输出（应用提交 `ba5e194...` + 测试提交 `6d5ffea...`）：
+
+   ```text
+   ....................................................                     [100%]
+   52 passed in 37.18s
+   ```
+
+   即 37 项第一阶段 SQLite 用例 + 15 项第二阶段真实 HTTP 用例全部实际执行并通过，0 failed、0 skipped。
+3. 用例清单与验收矩阵对应关系：认证/游客/权限（`test_phase2_auth_and_guest.py`）、管理员动作库与反馈（`test_phase2_admin_and_feedback.py`）、设置/专注流程/统计/幂等（`test_phase2_business_flows.py`）、纠错与统计重算（`test_phase2_corrections_stats.py`）、重置隔离与重启持久化（`test_phase2_reset_persistence.py`）。在叠加了全栈实现的检出中，所有第二阶段用例都应实际执行（输出中不应出现这些用例的 `skipped`）；若当前检出缺少 `SourceCode/backend/app/main.py`，夹具会显式跳过并给出原因，跳过不计为通过。
+4. 保存完整命令与原始输出（含通过/失败数量与失败堆栈）；若存在失败，保留失败用例并在验收矩阵中如实标记「未通过」，记录缺陷现象与原始（脱敏）输出，不调整断言掩盖问题。完整结果与证据见 [`docs/v2/test-report.md`](test-report.md)。
 
 ### 5.4 重启持久化测试方法
 
-1. 预写用例 `test_phase2_reset_persistence.py::test_restart_persists_sqlite_data_and_cleared_state` 已实现重启验证：首次启动后写入设置、会话、提醒、活动记录与反馈，并执行 `demo+clear` 制造空态；停止 `uvicorn` 子进程后，使用**同一临时 SQLite 文件路径**、**同一 `STUDYWELL_JWT_SECRET`**、同一随机管理员凭据与同一端口分配方式重新启动服务。
-2. 重启后断言：旧 Token（同一密钥）仍可访问 `/api/v1/auth/me`；原账号重新登录成功；管理员仍可登录并查看用户列表；设置、会话、提醒、活动记录（含 `sessionId` / `reminderId` 关联）与反馈全部保留；每日统计结果与重启前一致；已清空的 `demo` 数据仍为空、不会自动回填示例数据。
-3. 手动验证时可使用相同环境变量流程：首次启动前设置 `STUDYWELL_DB_PATH`、`STUDYWELL_JWT_SECRET`、`STUDYWELL_ADMIN_USERNAME`、`STUDYWELL_ADMIN_PASSWORD` 指向临时目录与随机凭据，等待 `GET /api/v1/health` 返回 `200` 后写入数据；停止进程并确认退出（不要删除或替换 SQLite 文件），再用相同环境变量启动并查询核对。
-4. 测试结束后停止服务、删除临时运行目录，并确认仓库 `git status` 中没有 SQLite 文件、日志或缓存等未跟踪产物。
+1. 用例 `test_phase2_reset_persistence.py::test_restart_persists_sqlite_data_and_cleared_state` 已实现并实跑通过：首次启动后写入设置、会话、提醒、活动记录与反馈，并执行 `demo+clear` 制造空态；停止 `uvicorn` 子进程后重新启动**新的** `uvicorn app.main:app` 进程，使用**同一临时 SQLite 文件路径**、**同一 `STUDYWELL_JWT_SECRET`**、同一随机管理员凭据。
+2. 重启后断言：旧 Token（同一密钥）仍可访问 `/api/v1/auth/me`；原账号重新登录成功；管理员仍可登录并查看用户列表；设置、会话、提醒、活动记录（含 `sessionId` / `reminderId` 关联）与反馈全部保留；每日统计结果与重启前一致；已清空的 `demo` 数据仍为空、不会自动回填示例数据；第二个学生的旧 Token 与重新登录 Token 读写第一个学生数据均返回 `403`，独立游客会话（无 Token/Cookie）访问已注册学生数据与写入均返回 `401`，且第一个学生的数据保持完整。
+3. 手动验证真实服务启动/重启时，可参考以下流程（所有凭据运行时随机生成，不写入仓库）：
+
+   ```powershell
+   $env:STUDYWELL_DB_PATH = "$runDir\studywell.sqlite3"
+   $env:STUDYWELL_JWT_SECRET = [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))
+   $env:STUDYWELL_ADMIN_USERNAME = "admin_" + [guid]::NewGuid().ToString("N").Substring(0, 8)
+   $env:STUDYWELL_ADMIN_PASSWORD = "AdminPass_" + [guid]::NewGuid().ToString("N").Substring(0, 12)
+   $env:STUDYWELL_PORT = "8000"
+   Set-Location "$runDir\SourceCode\backend"
+   & $py -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   # 另一终端：Invoke-RestMethod http://127.0.0.1:8000/api/v1/health 确认 200
+   # 停止进程后保留 STUDYWELL_DB_PATH 文件与同一 STUDYWELL_JWT_SECRET，再次执行同一 uvicorn 启动命令
+   ```
+
+   重启前后保持 `STUDYWELL_DB_PATH` 指向同一个临时 SQLite 文件（不要删除或替换文件）与同一 `STUDYWELL_JWT_SECRET`，即可验证旧 Token 继续有效与数据持久化。
+4. 测试结束后停止服务、删除临时运行目录与虚拟环境，并确认仓库 `git status` 中没有 SQLite 文件、日志、缓存或凭据等未跟踪产物。
 
 ### 5.5 第二阶段测试依赖说明
 
 - `SourceCode/backend/tests/requirements-test.txt` 已更新为 `pytest>=8.0` 与 `httpx>=0.27`：第一阶段只依赖 pytest 与标准库 `sqlite3`，第二阶段真实 HTTP 用例通过 `httpx` 访问真实服务；后端实现依赖（`SourceCode/backend/requirements.txt`）包含 `fastapi`、`uvicorn[standard]`、`PyJWT`、`bcrypt`、`httpx`、`pytest`，Python 3.10+。
-- 安装时使用仓库外临时虚拟环境，不修改前端或后端实现依赖文件；测试账号、管理员凭据与 JWT 密钥均由测试临时随机生成，不使用固定或真实凭据。
+- 安装时使用仓库外临时虚拟环境，不修改前端或后端实现依赖文件；测试账号、管理员凭据与 JWT 密钥均由测试临时随机生成，不使用固定或真实凭据；失败信息与服务日志经脱敏处理（去除 Authorization、Cookie、Token、密码、密钥等）。
 
 ---
 
