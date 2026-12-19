@@ -283,6 +283,24 @@ def init_db(db_path: str | Path) -> None:
             )
             conn.commit()
 
+        if "v3_demo_data_state" not in applied:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_demo_state (
+                    user_id TEXT PRIMARY KEY,
+                    demo_data_state TEXT NOT NULL DEFAULT 'uninitialized'
+                        CHECK (demo_data_state IN ('uninitialized', 'seeded', 'cleared')),
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES "user" (id) ON DELETE CASCADE
+                );
+                """
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                ("v3_demo_data_state", now),
+            )
+            conn.commit()
+
         # Seed the 6 built-in exercises idempotently
         for ex in DEFAULT_EXERCISES:
             conn.execute(
@@ -430,6 +448,34 @@ def serialize_user(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def get_user_demo_state(conn: sqlite3.Connection, user_id: str) -> str:
+    """Return persisted demo initialization state: 'uninitialized' | 'seeded' | 'cleared'."""
+    row = conn.execute(
+        "SELECT demo_data_state FROM user_demo_state WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+    if row is None:
+        return "uninitialized"
+    return str(row["demo_data_state"])
+
+
+def set_user_demo_state(conn: sqlite3.Connection, user_id: str, state: str) -> None:
+    """Persist per-user demo initialization state in SQLite."""
+    if state not in ("uninitialized", "seeded", "cleared"):
+        raise ValueError(f"Invalid demo_data_state: {state}")
+    now = utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO user_demo_state (user_id, demo_data_state, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            demo_data_state = excluded.demo_data_state,
+            updated_at = excluded.updated_at
+        """,
+        (user_id, state, now),
+    )
+
+
 def _demo_record_id(user_id: str, canonical_id: str) -> str:
     """Use exact mockData IDs for demo-user; namespace cleanly for other users."""
     if user_id == DEMO_USER_ID:
@@ -538,18 +584,18 @@ def reseed_demo_data_for_user(conn: sqlite3.Connection, user_id: str) -> None:
             ),
         )
     else:
+        # Regular accounts share one user_setting row across demo & normal:
+        # demo/reseed resets ONLY demo-exclusive timing fields while preserving
+        # normal_focus_minutes, normal_snooze_minutes, reminder_enabled, and sound_enabled.
         conn.execute(
             """
             UPDATE user_setting
-            SET demo_focus_seconds = ?, demo_snooze_seconds = ?,
-                reminder_enabled = ?, sound_enabled = ?, updated_at = ?
+            SET demo_focus_seconds = ?, demo_snooze_seconds = ?, updated_at = ?
             WHERE user_id = ?
             """,
             (
                 DEFAULT_SETTING_VALUES["demo_focus_seconds"],
                 DEFAULT_SETTING_VALUES["demo_snooze_seconds"],
-                DEFAULT_SETTING_VALUES["reminder_enabled"],
-                DEFAULT_SETTING_VALUES["sound_enabled"],
                 now_str,
                 user_id,
             ),
@@ -680,3 +726,5 @@ def reseed_demo_data_for_user(conn: sqlite3.Connection, user_id: str) -> None:
                 completed_iso,
             ),
         )
+
+    set_user_demo_state(conn, user_id, "seeded")

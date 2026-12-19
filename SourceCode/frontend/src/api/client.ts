@@ -40,6 +40,17 @@ let connectivityHandler: ConnectivityHandler | null = null
 
 export const SERVICE_UNAVAILABLE_MESSAGE =
   '服务暂不可用，本次操作未保存，请检查本地服务是否运行后重试'
+export const BACKEND_OFFLINE_BANNER_MESSAGE =
+  '无法连接本地后端服务，当前处于只读/离线告警状态，操作不会保存'
+
+export type RuntimeEntryMode = 'backend' | 'static'
+
+/** Read explicit runtime entry marker injected by FastAPI (absent in static builds). */
+export function detectRuntimeEntry(): RuntimeEntryMode {
+  if (typeof document === 'undefined') return 'static'
+  const meta = document.querySelector('meta[name="studywell-runtime"]')
+  return meta?.getAttribute('content') === 'backend' ? 'backend' : 'static'
+}
 
 export function setAccountDisabledHandler(handler: DisabledHandler | null): void {
   disabledHandler = handler
@@ -128,8 +139,10 @@ export async function checkBackendHealth(timeoutMs = 1500): Promise<boolean> {
 // Auth
 // ---------------------------------------------------------------------------
 
-export function getAuthMe(): Promise<AuthMeResponse> {
-  return requestJson<AuthMeResponse>('/api/v1/auth/me')
+export function getAuthMe(options?: { suppressDisabledHook?: boolean }): Promise<AuthMeResponse> {
+  return requestJson<AuthMeResponse>('/api/v1/auth/me', {
+    suppressDisabledHook: options?.suppressDisabledHook ?? false,
+  })
 }
 
 export function registerAccount(payload: {
@@ -350,6 +363,16 @@ export function createFeedbackApi(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+export type DemoDataState = 'uninitialized' | 'seeded' | 'cleared'
+
+export function getDemoStateApi(
+  userId: string
+): Promise<{ userId: string; demoDataState: DemoDataState }> {
+  return requestJson<{ userId: string; demoDataState: DemoDataState }>(
+    `/api/v1/users/${encodeURIComponent(userId)}/demo-state`
+  )
 }
 
 export function resetUserDataApi(

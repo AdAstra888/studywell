@@ -26,27 +26,30 @@ if [ "$REBUILD" -eq 1 ] || [ ! -f "${FRONTEND_DIST}/index.html" ]; then
   (
     cd "$FRONTEND_DIR"
     if [ ! -d "node_modules" ]; then
-      npm ci
+      npm ci || { echo "[StudyWell] ERROR: npm ci failed" >&2; exit 1; }
     fi
-    npm run build
+    npm run build || { echo "[StudyWell] ERROR: npm run build failed" >&2; exit 1; }
   )
 fi
 
 # 2. Ensure backend virtual environment and dependencies
 if [ ! -x "$VENV_PYTHON" ]; then
   echo "[StudyWell] Creating Python virtual environment..."
-  python3 -m venv "$VENV_DIR"
+  python3 -m venv "$VENV_DIR" || { echo "[StudyWell] ERROR: python3 -m venv failed" >&2; exit 1; }
 fi
 
 if ! "$VENV_PYTHON" -c "import fastapi, uvicorn, jwt, bcrypt" >/dev/null 2>&1; then
   echo "[StudyWell] Installing backend requirements..."
-  "$VENV_PYTHON" -m pip install -r "$REQUIREMENTS_FILE"
+  "$VENV_PYTHON" -m pip install -r "$REQUIREMENTS_FILE" || {
+    echo "[StudyWell] ERROR: pip install failed" >&2
+    exit 1
+  }
 fi
 
 # 3. Initialize SQLite database idempotently and launch strictly on 127.0.0.1
 cd "$BACKEND_DIR"
 echo "[StudyWell] Initializing SQLite database..."
-"$VENV_PYTHON" -m app.cli init-db
+"$VENV_PYTHON" -m app.cli init-db || { echo "[StudyWell] ERROR: init-db failed" >&2; exit 1; }
 
 echo "[StudyWell] Starting local server at http://127.0.0.1:${STUDYWELL_PORT}/studywell/"
 exec "$VENV_PYTHON" run.py

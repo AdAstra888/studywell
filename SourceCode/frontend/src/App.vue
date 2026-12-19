@@ -286,7 +286,7 @@ const handleRetryConnection = async () => {
         class="flex flex-wrap items-center justify-center gap-2 border-t border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
       >
         <AlertTriangle class="h-4 w-4 shrink-0 text-rose-600" />
-        <span>{{ store.backendErrorMessage.value || '服务暂不可用，本次操作未保存，请检查本地服务是否运行后重试' }}</span>
+        <span>{{ store.backendErrorMessage.value || '无法连接本地后端服务，当前处于只读/离线告警状态，操作不会保存' }}</span>
         <button
           type="button"
           data-testid="btn-retry-backend"
@@ -295,7 +295,7 @@ const handleRetryConnection = async () => {
           @click="handleRetryConnection"
         >
           <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': retrying }" />
-          重新连接
+          重试连接
         </button>
       </div>
     </header>

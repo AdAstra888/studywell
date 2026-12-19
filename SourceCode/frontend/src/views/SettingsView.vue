@@ -11,6 +11,8 @@ import {
   MessageSquare,
   Star,
   Send,
+  Bell,
+  Volume2,
 } from 'lucide-vue-next'
 import { toShanghaiDateKey, useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
@@ -63,6 +65,22 @@ const handleUpdateDemoSnooze = async (seconds: number) => {
   const ok = await store.updateSettings({ demoSnoozeSeconds: seconds })
   if (ok) {
     showToast(`已保存演示模式延后时长：${seconds} 秒`, 'success')
+  }
+}
+
+const handleToggleReminderEnabled = async () => {
+  const nextVal = !store.settings.value.reminderEnabled
+  const ok = await store.updateSettings({ reminderEnabled: nextVal })
+  if (ok) {
+    showToast(nextVal ? '已开启专注结束柔和休息提醒' : '已关闭专注结束休息提醒', 'info')
+  }
+}
+
+const handleToggleSoundEnabled = async () => {
+  const nextVal = !store.settings.value.soundEnabled
+  const ok = await store.updateSettings({ soundEnabled: nextVal })
+  if (ok) {
+    showToast(nextVal ? '已开启提醒提示音' : '已关闭提醒提示音（保持静默）', 'info')
   }
 }
 
@@ -425,6 +443,84 @@ const formatFeedbackTime = (iso: string) => {
             </div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- Shared Reminder & Sound Preferences -->
+    <section
+      data-testid="shared-preferences-section"
+      class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs"
+    >
+      <div class="flex items-center gap-2">
+        <Bell class="h-4 w-4 text-emerald-700" />
+        <h2 class="text-sm font-bold text-slate-900">通用提醒偏好（跨模式共享）</h2>
+      </div>
+      <p class="mt-1 text-xs text-slate-500">
+        以上开关在演示模式与正常模式间共享；登录用户的个人提醒偏好在重置演示示例数据时保持不变。
+      </p>
+
+      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          data-testid="toggle-reminder-enabled"
+          class="flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition"
+          :class="
+            store.settings.value.reminderEnabled
+              ? 'border-emerald-300 bg-emerald-50/70'
+              : 'border-slate-200 bg-slate-50/70'
+          "
+          @click="handleToggleReminderEnabled"
+        >
+          <div class="flex items-center gap-2.5">
+            <Bell class="h-4 w-4 shrink-0 text-emerald-700" />
+            <div>
+              <p class="text-xs font-semibold text-slate-900">开启休息提醒</p>
+              <p class="text-[11px] text-slate-500">专注结束后弹出非阻塞柔和提醒</p>
+            </div>
+          </div>
+          <span
+            data-testid="reminder-enabled-state"
+            class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+            :class="
+              store.settings.value.reminderEnabled
+                ? 'bg-[#2e7d63] text-white'
+                : 'bg-slate-200 text-slate-600'
+            "
+          >
+            {{ store.settings.value.reminderEnabled ? '已开启' : '已关闭' }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="toggle-sound-enabled"
+          class="flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition"
+          :class="
+            store.settings.value.soundEnabled
+              ? 'border-emerald-300 bg-emerald-50/70'
+              : 'border-slate-200 bg-slate-50/70'
+          "
+          @click="handleToggleSoundEnabled"
+        >
+          <div class="flex items-center gap-2.5">
+            <Volume2 class="h-4 w-4 shrink-0 text-emerald-700" />
+            <div>
+              <p class="text-xs font-semibold text-slate-900">开启提醒提示音</p>
+              <p class="text-[11px] text-slate-500">自习室静默环境可随时关闭提示音</p>
+            </div>
+          </div>
+          <span
+            data-testid="sound-enabled-state"
+            class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+            :class="
+              store.settings.value.soundEnabled
+                ? 'bg-[#2e7d63] text-white'
+                : 'bg-slate-200 text-slate-600'
+            "
+          >
+            {{ store.settings.value.soundEnabled ? '已开启' : '已关闭' }}
+          </span>
+        </button>
       </div>
     </section>
 

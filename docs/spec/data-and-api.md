@@ -372,10 +372,21 @@ exercise_item (1) ── (N) activity_record
 
 | `source` | `action` | 行为 |
 | :--- | :--- | :--- |
-| `demo` | `reseed` | 仅删除并重建该用户 `source='demo'` 的示例数据（恢复为与 `INITIAL_DEMO_*` 等价的近 7 天数据），同时将设置恢复为 `DEFAULT_DEMO_SETTINGS`；**不影响** `normal` 数据 |
-| `demo` | `clear` | 仅删除该用户 `source='demo'` 的会话、提醒、活动记录、反馈，不重新播种，返回空数据集（设置保持当前值）；**不影响** `normal` 数据 |
+| `demo` | `reseed` | 仅删除并重建该用户 `source='demo'` 的示例数据（恢复为与 `INITIAL_DEMO_*` 等价的近 7 天数据），并将该用户示例数据状态标记为 `seeded`；设置恢复口径区分专用访客与常规账户：① 专用访客 `demo-user` 恢复完整 `DEFAULT_DEMO_SETTINGS`（含 `demoFocusSeconds=10`、`demoSnoozeSeconds=5`、`normalFocusMinutes=45`、`normalSnoozeMinutes=5`、`reminderEnabled=true`、`soundEnabled=true`）；② 常规注册账户（`userId != 'demo-user'`）因单行 `user_setting` 跨模式共享，**仅重置演示专属时长**（`demoFocusSeconds=10`、`demoSnoozeSeconds=5`），**严格保留** `normalFocusMinutes`、`normalSnoozeMinutes` 及跨模式共享偏好 `reminderEnabled`、`soundEnabled`；**不影响** `normal` 数据 |
+| `demo` | `clear` | 仅删除该用户 `source='demo'` 的会话、提醒、活动记录、反馈，并将该用户服务端示例数据状态持久化标记为 `cleared`，不重新播种，返回空数据集（设置保持当前值）；跨服务重启与新浏览器登录仍保持空态；**不影响** `normal` 数据 |
 | `normal` | `clear` | 仅删除该用户 `source='normal'` 的会话、提醒、活动记录、反馈（设置保持当前值）；**不影响** `demo` 数据 |
 | 其他组合 | — | 返回 `400`（`INVALID_RESET_ACTION`），不产生任何修改 |
+
+#### GET `/api/v1/users/{userId}/demo-state`
+
+返回该用户在服务端持久化的演示示例初始化状态（`200`），用于跨服务重启与新浏览器登录时准确区分「从未初始化（`uninitialized`）」「已播种（`seeded`）」与「用户已显式清空（`cleared`）」，避免已清空示例数据在新浏览器或重启后被自动回填：
+
+```json
+{
+  "userId": "usr_example",
+  "demoDataState": "cleared"
+}
+```
 
 成功返回 `200`：
 
@@ -483,7 +494,7 @@ exercise_item (1) ── (N) activity_record
 
 | 用户操作 | 仅操作该前缀的 key | 操作结果 | 绝对不影响 |
 | :--- | :--- | :--- | :--- |
-| 重置示例数据 | `studywell_demo_v1_*` | 演示设置恢复为 `DEFAULT_DEMO_SETTINGS`；`sessions` / `reminders` / `activities` 重写为 `INITIAL_DEMO_*`；`feedbacks` 置为 `[]` | `studywell_user_v1_*` 全部数据；内置动作库；正常模式当前设置与记录 |
+| 重置示例数据 | `studywell_demo_v1_*` | 演示专用访客恢复 `DEFAULT_DEMO_SETTINGS`；后端常规注册账户仅将演示专属时长恢复为 10 秒 / 5 秒并保留正常时长及共享提醒/提示音开关；`sessions` / `reminders` / `activities` 重写为 `INITIAL_DEMO_*`；`feedbacks` 置为 `[]` | `studywell_user_v1_*` 全部数据；内置动作库；正常模式当前设置、共享提醒/声音偏好与记录 |
 | 清空示例数据 | `studywell_demo_v1_*` | 仅将 `sessions` / `reminders` / `activities` / `feedbacks` 写为 `[]`（设置保持当前值）；演示看板立即进入空态并显示「暂无数据」；刷新后仍保持空态 | `studywell_user_v1_*` 全部数据；内置动作库 |
 | 清空正常记录 | `studywell_user_v1_*` | 仅将 `sessions` / `reminders` / `activities` / `feedbacks` 写为 `[]`（设置保持当前值）；正常看板进入空态；刷新后保持 | `studywell_demo_v1_*` 全部数据；内置动作库 |
 | 恢复默认设置（可选独立按钮） | 当前模式对应的 `*_settings` key | 将该模式设置恢复为默认值（正常设置恢复 45 分钟 / 5 分钟；演示设置恢复 10 秒 / 5 秒） | 该模式已有记录与另一模式全部数据 |

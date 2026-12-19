@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.auth import auth_router, resolve_jwt_secret
@@ -34,6 +34,24 @@ def _resolve_frontend_dist(frontend_dist: str | None) -> Path:
     if env_dist:
         return Path(env_dist).resolve()
     return DEFAULT_FRONTEND_DIST.resolve()
+
+
+BACKEND_RUNTIME_META = '<meta name="studywell-runtime" content="backend" />'
+
+
+def _serve_backend_index(index_file: Path) -> HTMLResponse:
+    """Serve dist/index.html with explicit backend runtime marker injected into <head>."""
+    html = index_file.read_text(encoding="utf-8")
+    if 'name="studywell-runtime"' not in html:
+        if "</head>" in html:
+            html = html.replace("</head>", f"  {BACKEND_RUNTIME_META}\n  </head>", 1)
+        else:
+            html = f"{BACKEND_RUNTIME_META}\n{html}"
+    return HTMLResponse(
+        content=html,
+        status_code=200,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 def create_app(
@@ -94,7 +112,7 @@ def create_app(
     def serve_frontend_index():
         index_file = resolved_dist / "index.html"
         if index_file.is_file():
-            return FileResponse(str(index_file), media_type="text/html; charset=utf-8")
+            return _serve_backend_index(index_file)
         return JSONResponse(
             status_code=503,
             content={
@@ -118,10 +136,12 @@ def create_app(
                     content={"error": {"code": "NOT_FOUND", "message": "资源不存在"}},
                 )
             if candidate.is_file():
+                if candidate.name == "index.html":
+                    return _serve_backend_index(candidate)
                 return FileResponse(str(candidate))
             index_file = dist_root / "index.html"
             if index_file.is_file():
-                return FileResponse(str(index_file), media_type="text/html; charset=utf-8")
+                return _serve_backend_index(index_file)
         return JSONResponse(
             status_code=404,
             content={"error": {"code": "NOT_FOUND", "message": "资源不存在"}},

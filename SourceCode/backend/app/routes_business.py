@@ -25,9 +25,11 @@ from app.db import (
     ensure_guest_user,
     ensure_user_setting,
     get_connection,
+    get_user_demo_state,
     normalize_iso_timestamp,
     parse_iso_datetime,
     reseed_demo_data_for_user,
+    set_user_demo_state,
     to_shanghai_date_str,
     utc_now_iso,
 )
@@ -1268,6 +1270,22 @@ class ResetDataRequest(BaseModel):
     action: str
 
 
+@business_router.get("/users/{user_id}/demo-state")
+def get_demo_state(
+    user_id: str,
+    request: Request,
+    actor: AuthenticatedUser | None = Depends(get_optional_actor),
+) -> dict[str, Any]:
+    conn = get_connection(request.app.state.db_path)
+    try:
+        authorize_user_scope(actor, user_id, conn=conn)
+        state = get_user_demo_state(conn, user_id)
+        conn.commit()
+        return {"userId": user_id, "demoDataState": state}
+    finally:
+        conn.close()
+
+
 @business_router.post("/users/{user_id}/data/reset")
 def reset_user_data(
     user_id: str,
@@ -1307,6 +1325,8 @@ def reset_user_data(
                 "DELETE FROM user_feedback WHERE user_id = ? AND source = ?",
                 (user_id, target_source),
             )
+            if target_source == "demo":
+                set_user_demo_state(conn, user_id, "cleared")
 
         conn.commit()
         return {"ok": True, "source": body.source, "action": body.action}

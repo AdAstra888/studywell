@@ -13,6 +13,41 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Invoke-NativeChecked {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [string]$FailureMessage = "Command failed"
+    )
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $FilePath @Arguments
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($exitCode -ne 0) {
+        Write-Host "[StudyWell] ERROR: $FailureMessage (exit code $exitCode)" -ForegroundColor Red
+        exit $exitCode
+    }
+}
+
+function Test-NativeSuccess {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @()
+    )
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $FilePath @Arguments *> $null
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $FrontendDir = Join-Path $SourceDir "frontend"
 $FrontendDist = Join-Path $FrontendDir "dist"
@@ -33,11 +68,9 @@ if ($Rebuild -or -not (Test-Path (Join-Path $FrontendDist "index.html"))) {
     Push-Location $FrontendDir
     try {
         if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
-            npm ci
-            if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+            Invoke-NativeChecked -FilePath "npm" -Arguments @("ci") -FailureMessage "Frontend dependency installation (npm ci) failed"
         }
-        npm run build
-        if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
+        Invoke-NativeChecked -FilePath "npm" -Arguments @("run", "build") -FailureMessage "Frontend production build (npm run build) failed"
     } finally {
         Pop-Location
     }
@@ -46,26 +79,23 @@ if ($Rebuild -or -not (Test-Path (Join-Path $FrontendDist "index.html"))) {
 # 2. Ensure backend virtual environment and dependencies
 if (-not (Test-Path $VenvPython)) {
     Write-Host "[StudyWell] Creating Python virtual environment..." -ForegroundColor Cyan
-    python -m venv $VenvDir
-    if ($LASTEXITCODE -ne 0) { throw "Failed to create Python venv" }
+    Invoke-NativeChecked -FilePath "python" -Arguments @("-m", "venv", $VenvDir) -FailureMessage "Failed to create Python virtual environment"
 }
 
-& $VenvPython -c "import fastapi, uvicorn, jwt, bcrypt" 2>$null
-if ($LASTEXITCODE -ne 0) {
+$depsReady = Test-NativeSuccess -FilePath $VenvPython -Arguments @("-c", "import fastapi, uvicorn, jwt, bcrypt")
+if (-not $depsReady) {
     Write-Host "[StudyWell] Installing backend requirements..." -ForegroundColor Cyan
-    & $VenvPython -m pip install -r $RequirementsFile
-    if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
+    Invoke-NativeChecked -FilePath $VenvPython -Arguments @("-m", "pip", "install", "-r", $RequirementsFile) -FailureMessage "Backend dependency installation (pip install) failed"
 }
 
-# 3. Initialize SQLite database idempotently
+# 3. Initialize SQLite database idempotently and launch strictly on 127.0.0.1
 Push-Location $BackendDir
 try {
     Write-Host "[StudyWell] Initializing SQLite database..." -ForegroundColor Cyan
-    & $VenvPython -m app.cli init-db
-    if ($LASTEXITCODE -ne 0) { throw "Database initialization failed" }
+    Invoke-NativeChecked -FilePath $VenvPython -Arguments @("-m", "app.cli", "init-db") -FailureMessage "SQLite database initialization failed"
 
     Write-Host "[StudyWell] Starting local server at http://127.0.0.1:$($env:STUDYWELL_PORT)/studywell/" -ForegroundColor Green
-    & $VenvPython run.py
+    Invoke-NativeChecked -FilePath $VenvPython -Arguments @("run.py") -FailureMessage "StudyWell local server exited unexpectedly"
 } finally {
     Pop-Location
 }

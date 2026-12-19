@@ -23,10 +23,13 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ApiError)
     async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse(
+        response = JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": exc.code, "message": exc.message}},
         )
+        if exc.status_code == 403 and exc.code == "ACCOUNT_DISABLED":
+            response.delete_cookie(key="studywell_token", path="/", samesite="lax")
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(

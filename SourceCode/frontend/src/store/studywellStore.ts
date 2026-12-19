@@ -26,7 +26,9 @@ import {
 } from '@/data/mockData'
 import {
   ApiClientError,
+  BACKEND_OFFLINE_BANNER_MESSAGE,
   SERVICE_UNAVAILABLE_MESSAGE,
+  type RuntimeEntryMode,
   checkBackendHealth,
   createActivityApi,
   createFeedbackApi,
@@ -35,8 +37,10 @@ import {
   deleteActivityApi,
   deleteReminderApi,
   deleteSessionApi,
+  detectRuntimeEntry,
   getAuthMe,
   getDailyStatsApi,
+  getDemoStateApi,
   getUserSetting,
   listActivities,
   listExercises,
@@ -122,7 +126,7 @@ export const CATEGORY_STYLE_META: Record<
 
 const ACTIVE_MODE_KEY = 'studywell_active_mode_v1'
 const LOCAL_EXERCISE_PREVIEW_KEY = 'studywell_local_exercise_preview_v1'
-const DEMO_BOOT_STATE_PREFIX = 'studywell_v2_demo_boot_'
+const DISABLED_ACCOUNT_TOAST = '当前账号已被管理员禁用，已退出登录'
 
 interface LocalExercisePreviewOverlay {
   custom: ExerciseItem[]
@@ -143,10 +147,6 @@ function keyFor(
   bucket: 'settings' | 'sessions' | 'reminders' | 'activities' | 'feedbacks'
 ): string {
   return `${prefixFor(targetMode)}${bucket}`
-}
-
-function demoBootKey(userId: string): string {
-  return `${DEMO_BOOT_STATE_PREFIX}${userId}`
 }
 
 /** Convert ISO string or Date to Asia/Shanghai (UTC+8) natural day string YYYY-MM-DD */
@@ -249,9 +249,15 @@ function loadInitialMode(): AppMode {
 // Singleton Reactive State
 // ---------------------------------------------------------------------------
 
-const backendAvailable = ref<boolean>(false)
+// Explicit runtime entry: 'backend' when served by FastAPI (NEVER falls back to static!),
+// 'static' when opened as standalone static build (e.g. GitHub Pages).
+const runtimeEntry = ref<RuntimeEntryMode>(detectRuntimeEntry())
+const backendAvailable = computed(() => runtimeEntry.value === 'backend')
 const backendChecked = ref<boolean>(false)
-const backendDisconnected = ref<boolean>(false)
+const backendOnline = ref<boolean>(false)
+const backendDisconnected = computed(
+  () => backendAvailable.value && backendChecked.value && !backendOnline.value
+)
 const backendErrorMessage = ref<string>('')
 const isHydrating = ref<boolean>(false)
 
@@ -282,7 +288,7 @@ const snoozeRemainingSeconds = ref<number>(0)
 const activeReminder = ref<ActiveReminderState | null>(null)
 const activeExerciseSession = ref<ActiveExerciseSessionState | null>(null)
 
-// In-memory action locks for anti-duplicate rapid click protection
+// In-memory action locks for anti-duplicate rapid click protection & re-entrancy guards
 const committedReminderKeys = new Set<string>()
 const committedActivityActionKeys = new Set<string>()
 const inFlightActivityKeys = new Set<string>()
@@ -292,6 +298,7 @@ let tickId: number | null = null
 let initialized = false
 let bootPromise: Promise<void> | null = null
 let hydrateSeq = 0
+let handlingDisabledAccount = false
 
 function activeUserIdFor(targetMode: AppMode): string {
   if (authUser.value) return authUser.value.id
@@ -318,12 +325,53 @@ function resetInFlightTimerState() {
   snoozeRemainingSeconds.value = 0
 }
 
+function isDisabledAccountError(err: unknown): boolean {
+  return err instanceof ApiClientError && err.status === 403 && err.code === 'ACCOUNT_DISABLED'
+}
+
 function reportBackendFailure(err: unknown): string {
+  // Single-flight disabled handler already shows the single toast and transitions cleanly.
+  if (isDisabledAccountError(err)) {
+    return DISABLED_ACCOUNT_TOAST
+  }
   const { showToast } = useToast()
   const message =
     err instanceof ApiClientError && err.message ? err.message : SERVICE_UNAVAILABLE_MESSAGE
   showToast(message, 'error', 4800)
   return message
+}
+
+function requireBackendOnline(): boolean {
+  if (!backendAvailable.value) return true
+  if (!backendOnline.value) {
+    backendErrorMessage.value = BACKEND_OFFLINE_BANNER_MESSAGE
+    const { showToast } = useToast()
+    showToast(SERVICE_UNAVAILABLE_MESSAGE, 'error', 4800)
+    return false
+  }
+  return true
+}
+
+async function handleDisabledAccountOnce(): Promise<void> {
+  if (handlingDisabledAccount) return
+  handlingDisabledAccount = true
+  try {
+    resetInFlightTimerState()
+    authUser.value = null
+    hydrateSeq++ // invalidate any in-flight hydrations from the disabled account
+    try {
+      await logoutAccountApi()
+    } catch {
+      // ignore network/logout errors; backend also deletes cookie on 403
+    }
+    const { showToast } = useToast()
+    showToast(DISABLED_ACCOUNT_TOAST, 'error', 5000)
+    if (backendOnline.value) {
+      await hydrateFromBackend()
+    }
+  } finally {
+    handlingDisabledAccount = false
+  }
 }
 
 function loadExerciseOverlay() {
@@ -344,7 +392,7 @@ function persistExerciseOverlay() {
 }
 
 // ---------------------------------------------------------------------------
-// Static Local Mode (V1 localStorage fallback when backendAvailable === false)
+// Static Local Mode (V1 localStorage fallback ONLY when runtimeEntry === 'static')
 // ---------------------------------------------------------------------------
 
 function ensureLocalModeStorageInitialized(targetMode: AppMode) {
@@ -375,6 +423,7 @@ function ensureLocalModeStorageInitialized(targetMode: AppMode) {
 }
 
 function loadLocalModeData(targetMode: AppMode) {
+  if (backendAvailable.value) return
   ensureLocalModeStorageInitialized(targetMode)
 
   settings.value = {
@@ -433,7 +482,7 @@ function persistLocalFeedbacks() {
 // ---------------------------------------------------------------------------
 
 async function refreshServerStats(): Promise<void> {
-  if (!backendAvailable.value) return
+  if (!backendAvailable.value || !backendOnline.value) return
   const uid = currentActiveUserId()
   const src = mode.value
   try {
@@ -442,12 +491,12 @@ async function refreshServerStats(): Promise<void> {
       serverDailyStats7d.value = stats
     }
   } catch {
-    // Connectivity handler already marks disconnected if network/5xx
+    // Connectivity / disabled hooks already handle status transitions
   }
 }
 
 async function refreshExercisesFromBackend(): Promise<void> {
-  if (!backendAvailable.value) return
+  if (!backendAvailable.value || !backendOnline.value) return
   try {
     serverExercises.value = await listExercises()
   } catch {
@@ -456,36 +505,38 @@ async function refreshExercisesFromBackend(): Promise<void> {
 }
 
 async function hydrateFromBackend(): Promise<void> {
-  if (!backendAvailable.value) return
+  if (!backendAvailable.value || !backendOnline.value) return
   const mySeq = ++hydrateSeq
   const targetMode = mode.value
   const targetUid = activeUserIdFor(targetMode)
   isHydrating.value = true
 
   try {
-    const [settingRes, exRes, sessRes, remRes, actRes, fbRes, statsRes] = await Promise.all([
-      getUserSetting(targetUid),
-      listExercises(),
-      listSessions(targetUid, targetMode),
-      listReminders(targetUid, targetMode),
-      listActivities(targetUid, targetMode),
-      listFeedbacksApi(targetUid, targetMode),
-      getDailyStatsApi(targetUid, targetMode),
-    ])
+    const [settingRes, exRes, sessRes, remRes, actRes, fbRes, statsRes, demoStateRes] =
+      await Promise.all([
+        getUserSetting(targetUid),
+        listExercises(),
+        listSessions(targetUid, targetMode),
+        listReminders(targetUid, targetMode),
+        listActivities(targetUid, targetMode),
+        listFeedbacksApi(targetUid, targetMode),
+        getDailyStatsApi(targetUid, targetMode),
+        targetMode === 'demo' ? getDemoStateApi(targetUid) : Promise.resolve(null),
+      ])
 
     if (mySeq !== hydrateSeq) return
 
-    // First-visit demo auto-seed rule:
-    // ONLY reseed if server has 0 demo records AND user has NEVER explicitly cleared demo data.
+    // Server-backed Demo initialization rule:
+    // ONLY auto-reseed when SQLite demo_data_state === 'uninitialized' AND 0 demo records exist.
+    // Once cleared ('cleared') or seeded ('seeded'), NEVER auto-POST data/reset across restarts or new browsers!
     if (
       targetMode === 'demo' &&
+      demoStateRes?.demoDataState === 'uninitialized' &&
       sessRes.length === 0 &&
       remRes.length === 0 &&
-      actRes.length === 0 &&
-      readRaw(demoBootKey(targetUid)) === null
+      actRes.length === 0
     ) {
       await resetUserDataApi(targetUid, 'demo', 'reseed')
-      writeRaw(demoBootKey(targetUid), 'seeded')
       const [s2, sess2, rem2, act2, fb2, stats2] = await Promise.all([
         getUserSetting(targetUid),
         listSessions(targetUid, 'demo'),
@@ -505,10 +556,6 @@ async function hydrateFromBackend(): Promise<void> {
       rebuildIdempotencySets()
       syncIdleClock()
       return
-    }
-
-    if (targetMode === 'demo' && (sessRes.length > 0 || remRes.length > 0 || actRes.length > 0)) {
-      writeRaw(demoBootKey(targetUid), 'seeded')
     }
 
     settings.value = settingRes
@@ -535,44 +582,56 @@ async function bootStoreOnce(): Promise<void> {
   if (bootPromise) return bootPromise
   bootPromise = (async () => {
     loadExerciseOverlay()
-    const healthy = await checkBackendHealth(1500)
-    backendAvailable.value = healthy
-    backendChecked.value = true
 
-    if (!healthy) {
-      // Static standalone mode (e.g. GitHub Pages): pure V1 localStorage behavior
+    if (runtimeEntry.value === 'static') {
+      // Static standalone entry (e.g. GitHub Pages / vite preview): zero /api/v1 requests
+      backendChecked.value = true
+      backendOnline.value = false
       loadLocalModeData(mode.value)
       return
     }
 
-    backendDisconnected.value = false
+    // Explicit Backend Persistence Mode: permanently locked to backend; NEVER falls back to static!
+    setConnectivityHandler((connected, msg) => {
+      backendOnline.value = connected
+      backendErrorMessage.value = connected ? '' : (msg ?? BACKEND_OFFLINE_BANNER_MESSAGE)
+    })
+
+    setAccountDisabledHandler(() => {
+      void handleDisabledAccountOnce()
+    })
+
+    const healthy = await checkBackendHealth(1500)
+    backendChecked.value = true
+
+    if (!healthy) {
+      backendOnline.value = false
+      backendErrorMessage.value = BACKEND_OFFLINE_BANNER_MESSAGE
+      return
+    }
+
+    backendOnline.value = true
     backendErrorMessage.value = ''
 
-    setConnectivityHandler((connected, msg) => {
-      backendDisconnected.value = !connected
-      backendErrorMessage.value = connected ? '' : (msg ?? SERVICE_UNAVAILABLE_MESSAGE)
-    })
-
-    setAccountDisabledHandler((msg) => {
-      const { showToast } = useToast()
-      authUser.value = null
-      resetInFlightTimerState()
-      showToast(msg || '该账号已被禁用，已切换回访客模式', 'error', 5000)
-      void hydrateFromBackend()
-    })
-
     try {
-      const me = await getAuthMe()
+      const me = await getAuthMe({ suppressDisabledHook: true })
       authUser.value = me.authenticated && me.user ? me.user : null
     } catch (err) {
       authUser.value = null
-      if (err instanceof ApiClientError && err.status === 403) {
+      if (isDisabledAccountError(err)) {
+        try {
+          await logoutAccountApi()
+        } catch {
+          // ignore
+        }
         const { showToast } = useToast()
-        showToast('该账号已被管理员禁用，已切回访客模式', 'error', 5000)
+        showToast(DISABLED_ACCOUNT_TOAST, 'error', 5000)
       }
     }
 
-    await hydrateFromBackend()
+    if (backendOnline.value) {
+      await hydrateFromBackend()
+    }
   })()
   return bootPromise
 }
@@ -601,7 +660,6 @@ const exercises = computed<ExerciseItem[]>(() => {
       ? serverExercises.value
       : DEFAULT_EXERCISES
 
-  // In fullstack admin mode, always show authoritative server exercises directly
   if (backendAvailable.value && isAdmin.value) {
     return baseList
   }
@@ -665,6 +723,11 @@ async function handleNaturalFocusCompletion(active: StudySession): Promise<void>
   }
 
   if (backendAvailable.value) {
+    if (!requireBackendOnline()) {
+      resetInFlightTimerState()
+      syncIdleClock()
+      return
+    }
     try {
       const saved = await patchSessionApi(active.id, {
         status: 'completed',
@@ -753,6 +816,10 @@ async function recordReminderAction(
     return { created: false, ok: true, log: existing }
   }
 
+  if (backendAvailable.value && !requireBackendOnline()) {
+    return { created: false, ok: false }
+  }
+
   inFlightReminderKeys.add(uniqueKey)
   const nowIso = new Date().toISOString()
   const payload: ReminderLog = {
@@ -820,16 +887,20 @@ export function useStudyWellStore() {
     if (mode.value === nextMode) return
     resetInFlightTimerState()
     mode.value = nextMode
-    writeRaw(ACTIVE_MODE_KEY, nextMode)
-
-    if (backendAvailable.value) {
-      await hydrateFromBackend()
-    } else {
+    if (!backendAvailable.value) {
+      writeRaw(ACTIVE_MODE_KEY, nextMode)
       loadLocalModeData(nextMode)
+      return
+    }
+    writeRaw(ACTIVE_MODE_KEY, nextMode)
+    if (backendOnline.value) {
+      await hydrateFromBackend()
     }
   }
 
   const updateSettings = async (patch: Partial<UserSetting>): Promise<boolean> => {
+    if (!requireBackendOnline()) return false
+
     const next: UserSetting = {
       ...settings.value,
       ...patch,
@@ -865,6 +936,8 @@ export function useStudyWellStore() {
   // Focus state machine actions
   const startFocus = async (): Promise<boolean> => {
     if (phase.value !== 'idle') return false
+    if (!requireBackendOnline()) return false
+
     const nowIso = new Date().toISOString()
     const planned = plannedSecondsForCurrentMode()
     const session: StudySession = {
@@ -902,6 +975,7 @@ export function useStudyWellStore() {
 
   const pauseFocus = async (): Promise<boolean> => {
     if (phase.value !== 'running' || !currentSession.value) return false
+    if (!requireBackendOnline()) return false
     clearTick()
     const active = currentSession.value
 
@@ -916,7 +990,7 @@ export function useStudyWellStore() {
         return true
       } catch (err) {
         reportBackendFailure(err)
-        startTickLoop()
+        if (phase.value === 'running') startTickLoop()
         return false
       }
     }
@@ -932,6 +1006,7 @@ export function useStudyWellStore() {
 
   const resumeFocus = async (): Promise<boolean> => {
     if (phase.value !== 'paused' || !currentSession.value) return false
+    if (!requireBackendOnline()) return false
     const active = currentSession.value
 
     if (backendAvailable.value) {
@@ -959,11 +1034,15 @@ export function useStudyWellStore() {
   }
 
   const endFocusManually = async (): Promise<StudySession | null> => {
-    clearTick()
     const active = currentSession.value
+    const wasRunningOrPaused =
+      active !== null && (phase.value === 'running' || phase.value === 'paused')
+    if (wasRunningOrPaused && !requireBackendOnline()) return null
+
+    clearTick()
     let saved: StudySession | null = null
 
-    if (active && (phase.value === 'running' || phase.value === 'paused')) {
+    if (active && wasRunningOrPaused) {
       const nowIso = new Date().toISOString()
       if (backendAvailable.value) {
         try {
@@ -1000,6 +1079,8 @@ export function useStudyWellStore() {
 
   const triggerReminderNowForDemo = async (): Promise<boolean> => {
     if (phase.value === 'reminding' || phase.value === 'exercising') return false
+    if (!requireBackendOnline()) return false
+
     clearTick()
     const nowIso = new Date().toISOString()
     const planned = plannedSecondsForCurrentMode()
@@ -1160,6 +1241,10 @@ export function useStudyWellStore() {
       return { committed: false, reason: 'duplicate' }
     }
 
+    if (!requireBackendOnline()) {
+      return { committed: false, reason: 'error' }
+    }
+
     inFlightActivityKeys.add(exSess.actionKey)
     const nowIso = new Date().toISOString()
     const newRecord: ActivityRecord = {
@@ -1215,9 +1300,11 @@ export function useStudyWellStore() {
   const addManualActivity = async (payload: {
     exerciseId: string
     exerciseTitle: string
-    completedDate: string // YYYY-MM-DD (UTC+8)
+    completedDate: string
     durationSeconds: number
   }): Promise<ActivityRecord | null> => {
+    if (!requireBackendOnline()) return null
+
     const nowTime = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(11, 19)
     const completedAt = new Date(`${payload.completedDate}T${nowTime}+08:00`).toISOString()
     const safeDuration = Math.max(0, Math.floor(payload.durationSeconds))
@@ -1271,6 +1358,8 @@ export function useStudyWellStore() {
       durationSeconds?: number
     }
   ): Promise<boolean> => {
+    if (!requireBackendOnline()) return false
+
     const existing = activities.value.find((item) => item.id === id)
     if (!existing) return false
 
@@ -1330,6 +1419,8 @@ export function useStudyWellStore() {
   }
 
   const deleteActivityRecord = async (id: string): Promise<boolean> => {
+    if (!requireBackendOnline()) return false
+
     if (backendAvailable.value) {
       try {
         await deleteActivityApi(id)
@@ -1348,6 +1439,8 @@ export function useStudyWellStore() {
   }
 
   const deleteStudySession = async (id: string): Promise<boolean> => {
+    if (!requireBackendOnline()) return false
+
     if (backendAvailable.value) {
       try {
         await deleteSessionApi(id)
@@ -1392,6 +1485,8 @@ export function useStudyWellStore() {
   }
 
   const deleteReminderLog = async (id: string): Promise<boolean> => {
+    if (!requireBackendOnline()) return false
+
     if (backendAvailable.value) {
       try {
         await deleteReminderApi(id)
@@ -1480,14 +1575,18 @@ export function useStudyWellStore() {
 
   // Independent Reset & Clear Actions
   const resetDemoDataOnly = async (): Promise<boolean> => {
+    if (!requireBackendOnline()) return false
+
     if (backendAvailable.value) {
       const targetUid = activeUserIdFor('demo')
       try {
         await resetUserDataApi(targetUid, 'demo', 'reseed')
-        writeRaw(demoBootKey(targetUid), 'seeded')
         if (mode.value === 'demo') {
           resetInFlightTimerState()
           await hydrateFromBackend()
+        } else if (authUser.value) {
+          // Refresh shared settings row so demoFocusSeconds/demoSnoozeSeconds stay in sync
+          settings.value = await getUserSetting(targetUid)
         }
         return true
       } catch (err) {
@@ -1510,13 +1609,12 @@ export function useStudyWellStore() {
   }
 
   const clearModeDataOnly = async (targetMode: AppMode): Promise<boolean> => {
+    if (!requireBackendOnline()) return false
+
     if (backendAvailable.value) {
       const targetUid = activeUserIdFor(targetMode)
       try {
         await resetUserDataApi(targetUid, targetMode, 'clear')
-        if (targetMode === 'demo') {
-          writeRaw(demoBootKey(targetUid), 'cleared')
-        }
         if (mode.value === targetMode) {
           resetInFlightTimerState()
           sessions.value = []
@@ -1553,19 +1651,16 @@ export function useStudyWellStore() {
 
   const resetCurrentModeSettingsOnly = async (): Promise<boolean> => {
     const defaults = defaultSettingsFor(mode.value, currentActiveUserId())
+    // Preserve shared reminderEnabled / soundEnabled preferences; reset only current mode's durations.
     const patch: Partial<UserSetting> =
       mode.value === 'demo'
         ? {
             demoFocusSeconds: defaults.demoFocusSeconds,
             demoSnoozeSeconds: defaults.demoSnoozeSeconds,
-            reminderEnabled: defaults.reminderEnabled,
-            soundEnabled: defaults.soundEnabled,
           }
         : {
             normalFocusMinutes: defaults.normalFocusMinutes,
             normalSnoozeMinutes: defaults.normalSnoozeMinutes,
-            reminderEnabled: defaults.reminderEnabled,
-            soundEnabled: defaults.soundEnabled,
           }
     return updateSettings(patch)
   }
@@ -1576,6 +1671,7 @@ export function useStudyWellStore() {
   ): Promise<UserFeedback | null> => {
     const trimmed = content.trim()
     if (!trimmed) return null
+    if (!requireBackendOnline()) return null
 
     if (backendAvailable.value) {
       try {
@@ -1609,6 +1705,9 @@ export function useStudyWellStore() {
 
   // Auth actions (only active in Backend Persistence Mode)
   const loginWithPassword = async (username: string, password: string): Promise<AuthUser> => {
+    if (!backendOnline.value) {
+      throw new ApiClientError(0, 'SERVICE_UNAVAILABLE', SERVICE_UNAVAILABLE_MESSAGE)
+    }
     const res = await loginAccount({ username, password })
     authUser.value = res.user
     resetInFlightTimerState()
@@ -1621,6 +1720,9 @@ export function useStudyWellStore() {
     password: string,
     displayName?: string
   ): Promise<AuthUser> => {
+    if (!backendOnline.value) {
+      throw new ApiClientError(0, 'SERVICE_UNAVAILABLE', SERVICE_UNAVAILABLE_MESSAGE)
+    }
     const res = await registerAccount({ username, password, displayName })
     authUser.value = res.user
     resetInFlightTimerState()
@@ -1636,18 +1738,35 @@ export function useStudyWellStore() {
     }
     authUser.value = null
     resetInFlightTimerState()
-    await hydrateFromBackend()
+    if (backendOnline.value) {
+      await hydrateFromBackend()
+    }
   }
 
   const retryBackendConnection = async (): Promise<boolean> => {
     const ok = await checkBackendHealth(2000)
     if (!ok) {
-      backendDisconnected.value = true
-      backendErrorMessage.value = SERVICE_UNAVAILABLE_MESSAGE
+      backendOnline.value = false
+      backendErrorMessage.value = BACKEND_OFFLINE_BANNER_MESSAGE
       return false
     }
-    backendDisconnected.value = false
+    backendOnline.value = true
     backendErrorMessage.value = ''
+    try {
+      const me = await getAuthMe({ suppressDisabledHook: true })
+      authUser.value = me.authenticated && me.user ? me.user : null
+    } catch (err) {
+      authUser.value = null
+      if (isDisabledAccountError(err)) {
+        try {
+          await logoutAccountApi()
+        } catch {
+          // ignore
+        }
+        const { showToast } = useToast()
+        showToast(DISABLED_ACCOUNT_TOAST, 'error', 5000)
+      }
+    }
     await hydrateFromBackend()
     return true
   }
@@ -1779,8 +1898,10 @@ export function useStudyWellStore() {
   })
 
   return {
+    runtimeEntry,
     backendAvailable,
     backendChecked,
+    backendOnline,
     backendDisconnected,
     backendErrorMessage,
     isHydrating,

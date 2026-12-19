@@ -7,7 +7,7 @@ const { toasts, dismissToast } = useToast()
 
 <template>
   <div
-    class="pointer-events-none fixed top-20 right-4 left-4 z-50 flex flex-col items-end gap-2 sm:left-auto sm:w-96"
+    class="pointer-events-none fixed right-3 bottom-20 left-3 z-50 flex flex-col items-end gap-2 md:top-24 md:right-4 md:bottom-auto md:left-auto md:w-96"
     aria-live="polite"
   >
     <TransitionGroup name="fade-slide">
