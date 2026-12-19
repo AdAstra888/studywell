@@ -345,8 +345,9 @@ def test_reset_demo_and_normal_isolation_and_validation(phase2_server):
             )
         )
         # 普通学生账户的 user_setting 为单行同时保存两模式设置：
-        # demo/reseed 仅恢复演示字段与提醒/声音开关，保留正常模式的专注/延后设置
-        # （与 docs/spec/data-and-api.md §3.9、§5.4「不影响正常模式当前设置」一致）。
+        # demo/reseed 仅恢复演示专属时长字段，保留正常模式专注/延后设置与共用偏好
+        # （提醒/声音开关保持用户当前设置 false；与 docs/spec/data-and-api.md
+        # §3.9、§5.4「不影响正常模式当前设置」及返工约定一致）。
         assert (
             setting_after_reseed["normalFocusMinutes"]
             == custom_setting_1["normalFocusMinutes"]
@@ -357,8 +358,8 @@ def test_reset_demo_and_normal_isolation_and_validation(phase2_server):
         )
         assert setting_after_reseed["demoFocusSeconds"] == 10
         assert setting_after_reseed["demoSnoozeSeconds"] == 5
-        assert setting_after_reseed["reminderEnabled"] is True
-        assert setting_after_reseed["soundEnabled"] is True
+        assert setting_after_reseed["reminderEnabled"] is False
+        assert setting_after_reseed["soundEnabled"] is False
 
         custom_setting_2 = _setting_payload(
             normalFocusMinutes=30,
@@ -903,3 +904,319 @@ def test_restart_persists_sqlite_data_and_cleared_state(phase2_server):
         )
         assert len(activities_after_attacks) == 1
         assert activities_after_attacks[0]["id"] == activity_id
+
+
+def _last_seven_days_utc8() -> tuple[str, str]:
+    today = (datetime.now(timezone.utc) + timedelta(hours=8)).date()
+    start = today - timedelta(days=6)
+    return start.isoformat(), today.isoformat()
+
+
+def _stats_days_for_range(client, token, user_id: str, source: str, from_day: str, to_day: str):
+    resp = client.get(
+        "/api/v1/stats/daily",
+        token=token,
+        params={
+            "userId": user_id,
+            "source": source,
+            "from": from_day,
+            "to": to_day,
+        },
+    )
+    assert_status(resp, 200)
+    days = resp_json(resp)
+    assert isinstance(days, list)
+    return days
+
+
+def _assert_demo_state_empty(client, token, user_id: str) -> None:
+    assert _get_list(client, "/api/v1/sessions", token, userId=user_id, source="demo") == []
+    assert _get_list(client, "/api/v1/reminders", token, userId=user_id, source="demo") == []
+    assert _get_list(client, "/api/v1/activities", token, userId=user_id, source="demo") == []
+    from_day, to_day = _last_seven_days_utc8()
+    days = _stats_days_for_range(client, token, user_id, "demo", from_day, to_day)
+    assert len(days) == 7
+    expected_dates = [
+        (datetime.fromisoformat(to_day).date() - timedelta(days=6 - offset)).isoformat()
+        for offset in range(7)
+    ]
+    assert [day["date"] for day in days] == expected_dates
+    for day in days:
+        assert day["focusSeconds"] == 0
+        assert day["focusSessionCount"] == 0
+        assert day["completedBreakCount"] == 0
+        assert day["skippedBreakCount"] == 0
+        assert day["snoozedBreakCount"] == 0
+        assert day["breakCompletionRate"] is None
+
+
+def test_normal_student_demo_clear_and_reseed_preserve_normal_and_shared_preferences(phase2_server):
+    """返工回归：普通学生非默认关闭提醒/声音时，demo 清空与重置保留 normal 及共用偏好。"""
+    server = phase2_server
+    student = register_student(server)
+    normal_session_id = f"sess_normal_{secrets.token_hex(4)}"
+    demo_session_id = f"sess_demo_{secrets.token_hex(4)}"
+    configured_setting = {
+        "normalFocusMinutes": 25,
+        "normalSnoozeMinutes": 3,
+        "demoFocusSeconds": 15,
+        "demoSnoozeSeconds": 3,
+        "reminderEnabled": False,
+        "soundEnabled": False,
+    }
+
+    with new_client(server) as client:
+        assert_status(
+            client.put(
+                f"/api/v1/users/{student.id}/setting",
+                token=student.token,
+                json=configured_setting,
+            ),
+            200,
+        )
+        initial_setting = resp_json(
+            client.get(f"/api/v1/users/{student.id}/setting", token=student.token)
+        )
+        for key, value in configured_setting.items():
+            assert initial_setting[key] == value
+        assert initial_setting["normalFocusMinutes"] == 25
+        assert initial_setting["normalSnoozeMinutes"] == 3
+        assert initial_setting["demoFocusSeconds"] == 15
+        assert initial_setting["demoSnoozeSeconds"] == 3
+        assert initial_setting["reminderEnabled"] is False
+        assert initial_setting["soundEnabled"] is False
+
+        assert_status(
+            _create_running_session(
+                client,
+                student.token,
+                session_id=normal_session_id,
+                user_id=student.id,
+                source="normal",
+                planned_focus_seconds=300,
+            ),
+            201,
+        )
+        assert_status(
+            _create_running_session(
+                client,
+                student.token,
+                session_id=demo_session_id,
+                user_id=student.id,
+                source="demo",
+                planned_focus_seconds=15,
+            ),
+            201,
+        )
+
+        # 非默认关闭状态下执行 demo+clear：仅清空 demo 数据，设置全部保持当前值。
+        clear_resp = client.post(
+            f"/api/v1/users/{student.id}/data/reset",
+            token=student.token,
+            json={"source": "demo", "action": "clear"},
+        )
+        _assert_reset_ok(clear_resp, "demo", "clear")
+        assert _get_list(
+            client, "/api/v1/sessions", student.token,
+            userId=student.id, source="demo",
+        ) == []
+        normal_sessions = _get_list(
+            client, "/api/v1/sessions", student.token,
+            userId=student.id, source="normal",
+        )
+        assert {item["id"] for item in normal_sessions} == {normal_session_id}
+        setting_after_clear = resp_json(
+            client.get(f"/api/v1/users/{student.id}/setting", token=student.token)
+        )
+        for key, value in configured_setting.items():
+            assert setting_after_clear[key] == value, f"demo/clear 应保持当前设置字段 {key}"
+        assert setting_after_clear["reminderEnabled"] is False
+        assert setting_after_clear["soundEnabled"] is False
+
+        # 非默认关闭状态下执行 demo+reseed：
+        # - 仅 demo 专属时长恢复默认（10/5）；
+        # - normal 25/3 保留；
+        # - 共用偏好 reminderEnabled=false、soundEnabled=false 必须保持 false。
+        reseed_resp = client.post(
+            f"/api/v1/users/{student.id}/data/reset",
+            token=student.token,
+            json={"source": "demo", "action": "reseed"},
+        )
+        _assert_reset_ok(reseed_resp, "demo", "reseed")
+        demo_sessions = _get_list(
+            client, "/api/v1/sessions", student.token,
+            userId=student.id, source="demo",
+        )
+        demo_reminders = _get_list(
+            client, "/api/v1/reminders", student.token,
+            userId=student.id, source="demo",
+        )
+        demo_activities = _get_list(
+            client, "/api/v1/activities", student.token,
+            userId=student.id, source="demo",
+        )
+        assert len(demo_sessions) == 10
+        assert len(demo_reminders) == 11
+        assert len(demo_activities) == 6
+        normal_sessions = _get_list(
+            client, "/api/v1/sessions", student.token,
+            userId=student.id, source="normal",
+        )
+        assert {item["id"] for item in normal_sessions} == {normal_session_id}
+        setting_after_reseed = resp_json(
+            client.get(f"/api/v1/users/{student.id}/setting", token=student.token)
+        )
+        assert setting_after_reseed["normalFocusMinutes"] == 25
+        assert setting_after_reseed["normalSnoozeMinutes"] == 3
+        assert setting_after_reseed["demoFocusSeconds"] == 10
+        assert setting_after_reseed["demoSnoozeSeconds"] == 5
+        assert setting_after_reseed["reminderEnabled"] is False
+        assert setting_after_reseed["soundEnabled"] is False
+
+    # 重启同一临时 SQLite（同 JWT 密钥）后全新客户端重新登录，设置仍持久化为 25/3/10/5/false/false。
+    server.restart()
+    with new_client(server) as fresh_client:
+        login_resp = fresh_client.post(
+            "/api/v1/auth/login",
+            json={"username": student.username, "password": student.password},
+        )
+        assert_status(login_resp, 200)
+        login_data = resp_json(login_resp)
+        token = login_data["token"]
+        setting_after_restart = resp_json(
+            fresh_client.get(
+                f"/api/v1/users/{student.id}/setting",
+                token=token,
+            )
+        )
+        assert setting_after_restart["normalFocusMinutes"] == 25
+        assert setting_after_restart["normalSnoozeMinutes"] == 3
+        assert setting_after_restart["demoFocusSeconds"] == 10
+        assert setting_after_restart["demoSnoozeSeconds"] == 5
+        assert setting_after_restart["reminderEnabled"] is False
+        assert setting_after_restart["soundEnabled"] is False
+        # 重启后 normal 会话仍保留。
+        normal_sessions = _get_list(
+            fresh_client, "/api/v1/sessions", token,
+            userId=student.id, source="normal",
+        )
+        assert {item["id"] for item in normal_sessions} == {normal_session_id}
+
+
+def test_cleared_demo_stays_empty_across_restart_and_fresh_login_until_explicit_reseed(phase2_server):
+    """返工回归：学生清空演示后重启并用全新客户端重新登录，空态不复活；仅显式 reseed 可恢复。"""
+    server = phase2_server
+    student = register_student(server)
+    never_initialized = register_student(server)
+
+    # 从未初始化的新学生：登录与查询均不会自动播种示例数据。
+    with new_client(server) as fresh_never:
+        login_resp = fresh_never.post(
+            "/api/v1/auth/login",
+            json={
+                "username": never_initialized.username,
+                "password": never_initialized.password,
+            },
+        )
+        assert_status(login_resp, 200)
+        fresh_never_token = resp_json(login_resp)["token"]
+        _assert_demo_state_empty(fresh_never, fresh_never_token, never_initialized.id)
+
+    # 学生 A 先显式恢复示例数据，再主动清空演示数据。
+    with new_client(server) as client:
+        reseed_first = client.post(
+            f"/api/v1/users/{student.id}/data/reset",
+            token=student.token,
+            json={"source": "demo", "action": "reseed"},
+        )
+        _assert_reset_ok(reseed_first, "demo", "reseed")
+        assert len(
+            _get_list(
+                client, "/api/v1/sessions", student.token,
+                userId=student.id, source="demo",
+            )
+        ) == 10
+        clear_resp = client.post(
+            f"/api/v1/users/{student.id}/data/reset",
+            token=student.token,
+            json={"source": "demo", "action": "clear"},
+        )
+        _assert_reset_ok(clear_resp, "demo", "clear")
+        _assert_demo_state_empty(client, student.token, student.id)
+
+    # 同一临时 SQLite 文件与同一 JWT 密钥重启，模拟新浏览器（全新 HTTP 客户端，无旧 Cookie/Token）。
+    server.restart()
+    with new_client(server) as fresh_browser:
+        login_resp = fresh_browser.post(
+            "/api/v1/auth/login",
+            json={"username": student.username, "password": student.password},
+        )
+        assert_status(login_resp, 200)
+        login_data = resp_json(login_resp)
+        fresh_token = login_data["token"]
+        assert fresh_browser.cookies.get("studywell_token")
+        # 登录过程不会自动触发 data/reset 或示例播种：演示数据仍为空、统计为空态。
+        _assert_demo_state_empty(fresh_browser, fresh_token, student.id)
+
+    # 第二个独立全新客户端再次登录，验证跨会话继续为空，不会在首次访问时复活示例数据。
+    with new_client(server) as second_browser:
+        login_resp = second_browser.post(
+            "/api/v1/auth/login",
+            json={"username": student.username, "password": student.password},
+        )
+        assert_status(login_resp, 200)
+        second_token = resp_json(login_resp)["token"]
+        assert second_browser.cookies.get("studywell_token")
+        _assert_demo_state_empty(second_browser, second_token, student.id)
+        # 从未初始化学生跨重启/跨会话也保持空态：登录均不自动播种示例数据，
+        # 只有显式 data/reset 才播种；主动清空的 A 同样保持空态直到显式重置。
+        never_login = second_browser.post(
+            "/api/v1/auth/login",
+            json={
+                "username": never_initialized.username,
+                "password": never_initialized.password,
+            },
+        )
+        assert_status(never_login, 200)
+        never_token = resp_json(never_login)["token"]
+        _assert_demo_state_empty(second_browser, never_token, never_initialized.id)
+
+        # 只有显式调用 data/reset(demo+reseed) 才恢复 10 会话 / 11 提醒 / 6 活动与 66.7% 整体达标率。
+        explicit_reseed = second_browser.post(
+            f"/api/v1/users/{student.id}/data/reset",
+            token=second_token,
+            json={"source": "demo", "action": "reseed"},
+        )
+        _assert_reset_ok(explicit_reseed, "demo", "reseed")
+        assert len(
+            _get_list(
+                second_browser, "/api/v1/sessions", second_token,
+                userId=student.id, source="demo",
+            )
+        ) == 10
+        assert len(
+            _get_list(
+                second_browser, "/api/v1/reminders", second_token,
+                userId=student.id, source="demo",
+            )
+        ) == 11
+        assert len(
+            _get_list(
+                second_browser, "/api/v1/activities", second_token,
+                userId=student.id, source="demo",
+            )
+        ) == 6
+        from_day, to_day = _last_seven_days_utc8()
+        stats_days = _stats_days_for_range(
+            second_browser, second_token, student.id, "demo", from_day, to_day
+        )
+        assert len(stats_days) == 7
+        total_completed = sum(day["completedBreakCount"] for day in stats_days)
+        total_skipped = sum(day["skippedBreakCount"] for day in stats_days)
+        total_snoozed = sum(day["snoozedBreakCount"] for day in stats_days)
+        assert total_completed == 6
+        assert total_skipped == 3
+        assert total_snoozed == 2
+        overall_rate = total_completed / (total_completed + total_skipped)
+        assert overall_rate == pytest.approx(6 / 9)
+        assert overall_rate == pytest.approx(0.667, abs=1e-3)
