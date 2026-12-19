@@ -58,6 +58,7 @@ import {
   setConnectivityHandler,
 } from '@/api/client'
 import { useToast } from '@/composables/useToast'
+import { playReminderChime, unlockReminderAudio } from '@/utils/sound'
 
 export type TimerUiPhase = 'idle' | 'running' | 'paused' | 'reminding' | 'snoozed' | 'exercising'
 
@@ -687,6 +688,9 @@ function pickRecommendedExercise(): ExerciseItem {
 
 function triggerReminderForSession(sessionId: string, roundNo: number, attemptNo: number) {
   clearTick()
+  if (settings.value.reminderEnabled && settings.value.soundEnabled) {
+    playReminderChime()
+  }
   const rec = pickRecommendedExercise()
   activeReminder.value = {
     sessionId,
@@ -937,6 +941,9 @@ export function useStudyWellStore() {
   const startFocus = async (): Promise<boolean> => {
     if (phase.value !== 'idle') return false
     if (!requireBackendOnline()) return false
+    if (settings.value.reminderEnabled && settings.value.soundEnabled) {
+      unlockReminderAudio()
+    }
 
     const nowIso = new Date().toISOString()
     const planned = plannedSecondsForCurrentMode()
@@ -1007,6 +1014,9 @@ export function useStudyWellStore() {
   const resumeFocus = async (): Promise<boolean> => {
     if (phase.value !== 'paused' || !currentSession.value) return false
     if (!requireBackendOnline()) return false
+    if (settings.value.reminderEnabled && settings.value.soundEnabled) {
+      unlockReminderAudio()
+    }
     const active = currentSession.value
 
     if (backendAvailable.value) {

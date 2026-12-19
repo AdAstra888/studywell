@@ -16,6 +16,7 @@ import {
 } from 'lucide-vue-next'
 import { toShanghaiDateKey, useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
+import { playReminderChime, unlockReminderAudio } from '@/utils/sound'
 
 const store = useStudyWellStore()
 const { showToast } = useToast()
@@ -78,10 +79,18 @@ const handleToggleReminderEnabled = async () => {
 
 const handleToggleSoundEnabled = async () => {
   const nextVal = !store.settings.value.soundEnabled
+  if (nextVal) {
+    unlockReminderAudio()
+  }
   const ok = await store.updateSettings({ soundEnabled: nextVal })
   if (ok) {
     showToast(nextVal ? '已开启提醒提示音' : '已关闭提醒提示音（保持静默）', 'info')
   }
+}
+
+const handlePreviewSound = () => {
+  playReminderChime()
+  showToast('已播放柔和提示音试听', 'info', 1800)
 }
 
 const handleResetDemo = async () => {
@@ -491,36 +500,49 @@ const formatFeedbackTime = (iso: string) => {
           </span>
         </button>
 
-        <button
-          type="button"
-          data-testid="toggle-sound-enabled"
-          class="flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition"
+        <div
+          class="flex items-center justify-between gap-2 rounded-2xl border px-4 py-3 transition"
           :class="
             store.settings.value.soundEnabled
               ? 'border-emerald-300 bg-emerald-50/70'
               : 'border-slate-200 bg-slate-50/70'
           "
-          @click="handleToggleSoundEnabled"
         >
-          <div class="flex items-center gap-2.5">
-            <Volume2 class="h-4 w-4 shrink-0 text-emerald-700" />
-            <div>
-              <p class="text-xs font-semibold text-slate-900">开启提醒提示音</p>
-              <p class="text-[11px] text-slate-500">自习室静默环境可随时关闭提示音</p>
-            </div>
-          </div>
-          <span
-            data-testid="sound-enabled-state"
-            class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-            :class="
-              store.settings.value.soundEnabled
-                ? 'bg-[#2e7d63] text-white'
-                : 'bg-slate-200 text-slate-600'
-            "
+          <button
+            type="button"
+            data-testid="toggle-sound-enabled"
+            class="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+            @click="handleToggleSoundEnabled"
           >
-            {{ store.settings.value.soundEnabled ? '已开启' : '已关闭' }}
-          </span>
-        </button>
+            <div class="flex min-w-0 items-center gap-2.5">
+              <Volume2 class="h-4 w-4 shrink-0 text-emerald-700" />
+              <div class="min-w-0">
+                <p class="text-xs font-semibold text-slate-900">开启提醒提示音</p>
+                <p class="text-[11px] text-slate-500">自习室静默环境可随时关闭提示音</p>
+              </div>
+            </div>
+            <span
+              data-testid="sound-enabled-state"
+              class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+              :class="
+                store.settings.value.soundEnabled
+                  ? 'bg-[#2e7d63] text-white'
+                  : 'bg-slate-200 text-slate-600'
+              "
+            >
+              {{ store.settings.value.soundEnabled ? '已开启' : '已关闭' }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="btn-preview-sound"
+            class="shrink-0 rounded-xl border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-emerald-800 transition hover:bg-emerald-50"
+            @click="handlePreviewSound"
+          >
+            试听提示音
+          </button>
+        </div>
       </div>
     </section>
 
