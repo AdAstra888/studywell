@@ -287,6 +287,24 @@ function ensureModeStorageInitialized(targetMode: AppMode) {
   }
 }
 
+// A parked focus session is separate from completed history and scoped to its mode.
+const pendingSwitch = ref<{ target: AppMode; wasRunning: boolean } | null>(null)
+const parkedKey = (m: AppMode) => prefixFor(m) + 'pausedFocus'
+function forgetParked(m: AppMode) {
+  writeJson(parkedKey(m), null)
+}
+
+function restoreParked(m: AppMode) {
+  const saved = readJsonStrict<StudySession | null>(parkedKey(m), null)
+  if (!saved || saved.source !== m || saved.status !== 'paused' ||
+      !Number.isInteger(saved.plannedFocusSeconds) || !Number.isInteger(saved.elapsedFocusSeconds) ||
+      saved.elapsedFocusSeconds < 0 || saved.elapsedFocusSeconds >= saved.plannedFocusSeconds ||
+      sessions.value.some(s => s.id === saved.id)) return
+  currentSession.value = saved
+  focusRemainingSeconds.value = saved.plannedFocusSeconds - saved.elapsedFocusSeconds
+  phase.value = 'paused'
+}
+
 function loadModeData(targetMode: AppMode) {
   ensureModeStorageInitialized(targetMode)
 
@@ -308,6 +326,7 @@ function loadModeData(targetMode: AppMode) {
     if (a.reminderId) committedActivityActionKeys.add(`rem:${a.reminderId}`)
   }
 
+  restoreParked(targetMode)
   syncIdleClock()
 }
 
@@ -528,7 +547,7 @@ export function useStudyWellStore() {
   }
 
   // Mode switching (strictly isolated namespaces)
-  const setMode = (nextMode: AppMode) => {
+  const applyMode = (nextMode: AppMode) => {
     if (mode.value === nextMode) return
     clearTick()
     phase.value = 'idle'
@@ -600,8 +619,40 @@ export function useStudyWellStore() {
       status: 'running',
       updatedAt: new Date().toISOString(),
     }
+    forgetParked(mode.value)
     phase.value = 'running'
     startTickLoop()
+  }
+
+  const setMode = (target: AppMode) => {
+    if (target === mode.value || pendingSwitch.value) return
+    if (phase.value === 'running' || phase.value === 'paused') {
+      const wasRunning = phase.value === 'running'
+      if (wasRunning) pauseFocus()
+      pendingSwitch.value = { target, wasRunning }
+      return
+    }
+    applyMode(target)
+  }
+
+  const cancelModeSwitch = () => {
+    const resume = pendingSwitch.value?.wasRunning
+    pendingSwitch.value = null
+    if (resume) resumeFocus()
+  }
+
+  const confirmModeSwitch = (): boolean => {
+    const request = pendingSwitch.value
+    if (!request || phase.value !== 'paused' || !currentSession.value) return false
+    try {
+      window.localStorage.setItem(parkedKey(mode.value), JSON.stringify(currentSession.value))
+    } catch {
+      // Leave the dialog open so the user can cancel without losing the timer.
+      return false
+    }
+    pendingSwitch.value = null
+    applyMode(request.target)
+    return true
   }
 
   /**
@@ -621,6 +672,7 @@ export function useStudyWellStore() {
         updatedAt: nowIso,
       }
       upsertSession(saved)
+      forgetParked(mode.value)
     }
     currentSession.value = null
     activeReminder.value = null
@@ -657,6 +709,7 @@ export function useStudyWellStore() {
         }
     currentSession.value = session
     upsertSession(session)
+    forgetParked(mode.value)
     triggerReminderForSession(session.id, 1, 1)
   }
 
@@ -681,6 +734,9 @@ export function useStudyWellStore() {
     syncIdleClock()
     return created
   }
+
+  // Reuse both transitions: commit exactly one skip, then start a fresh timed session.
+  const skipAndContinue = () => skipReminder() && startFocus()
 
   const acceptReminderAndStartExercise = (exerciseId?: string): boolean => {
     if (phase.value !== 'reminding' || !activeReminder.value) return false
@@ -982,6 +1038,7 @@ export function useStudyWellStore() {
 
   // Contract §5.4: Independent Reset & Clear Actions
   const resetDemoDataOnly = () => {
+    forgetParked('demo')
     writeJson(keyFor('demo', 'settings'), defaultSettingsFor('demo'))
     writeJson(keyFor('demo', 'sessions'), clone(INITIAL_DEMO_SESSIONS))
     writeJson(keyFor('demo', 'reminders'), clone(INITIAL_DEMO_REMINDERS))
@@ -1007,6 +1064,7 @@ export function useStudyWellStore() {
    * while keeping settings intact and NEVER touching the other mode!
    */
   const clearModeDataOnly = (targetMode: AppMode) => {
+    forgetParked(targetMode)
     writeJson(keyFor(targetMode, 'sessions'), [])
     writeJson(keyFor(targetMode, 'reminders'), [])
     writeJson(keyFor(targetMode, 'activities'), [])
@@ -1197,6 +1255,10 @@ export function useStudyWellStore() {
     findExerciseById,
     getExerciseCountdownSeconds,
     setMode,
+    pendingSwitch,
+    confirmModeSwitch,
+    cancelModeSwitch,
+    skipAndContinue,
     updateSettings,
     startFocus,
     pauseFocus,

@@ -6,16 +6,7 @@ import { useToast } from '@/composables/useToast'
 const store = useStudyWellStore()
 const { showToast } = useToast()
 
-const handleSwitchMode = (target: 'demo' | 'normal') => {
-  if (store.mode.value === target) return
-  store.setMode(target)
-  showToast(
-    target === 'demo'
-      ? `已切换至演示模式（专注 ${store.settings.value.demoFocusSeconds} 秒 / 延后 ${store.settings.value.demoSnoozeSeconds} 秒 / 微运动 5 秒）`
-      : `已切换至正常模式（专注 ${store.settings.value.normalFocusMinutes} 分钟 / 延后 ${store.settings.value.normalSnoozeMinutes} 分钟）`,
-    'info'
-  )
-}
+const handleSwitchMode = store.setMode
 
 const handleUpdateNormalFocus = (minutes: number) => {
   if (store.isDemoMode.value) return
