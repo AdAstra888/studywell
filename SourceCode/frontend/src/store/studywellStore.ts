@@ -739,8 +739,20 @@ function updateDelay() {
   }
   snoozeRemainingSeconds.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
   if (!snoozeRemainingSeconds.value) {
-    forgetDelay()
-    triggerReminderForSession(prev.sessionId, prev.roundNo, prev.attemptNo + 1)
+    // Serialize consumption across open tabs where Web Locks are available.
+    const key = preferenceKey('delay')
+    const consume = () => {
+      if (prev !== activeReminder.value || phase.value !== 'snoozed') return
+      if (stored && readJsonStrict<{ deadline: number } | null>(key, null)?.deadline !== deadline) {
+        resetInFlightTimerState()
+        syncIdleClock()
+        return
+      }
+      forgetDelay()
+      triggerReminderForSession(prev.sessionId, prev.roundNo, prev.attemptNo + 1)
+    }
+    if (navigator.locks && stored) void navigator.locks.request(key, consume).catch(consume)
+    else consume()
   }
 }
 
@@ -832,6 +844,7 @@ async function handleNaturalFocusCompletion(active: StudySession): Promise<void>
         elapsedFocusSeconds: active.plannedFocusSeconds,
         endedAt: nowIso,
       })
+      if (currentSession.value !== active) return
       currentSession.value = saved
       upsertSessionLocal(saved)
       void refreshServerStats()
@@ -923,6 +936,7 @@ async function recordReminderAction(
   try {
     if (backendAvailable.value) {
       const saved = await createReminderApi(payload)
+      if (activeReminder.value !== remState) return { created: false, ok: false }
       committedReminderKeys.add(uniqueKey)
       if (!reminders.value.some((r) => r.id === saved.id)) {
         reminders.value = [saved, ...reminders.value]
@@ -1244,6 +1258,7 @@ export function useStudyWellStore() {
       }
     }
 
+    if (mode.value !== savedSession.source || currentActiveUserId() !== savedSession.userId) return false
     currentSession.value = savedSession
     upsertSessionLocal(savedSession)
     triggerReminderForSession(savedSession.id, 1, 1)
@@ -1271,8 +1286,9 @@ export function useStudyWellStore() {
 
   const skipReminder = async (): Promise<boolean> => {
     if (phase.value !== 'reminding' || !activeReminder.value) return false
-    const res = await recordReminderAction(activeReminder.value, 'skip')
-    if (!res.ok) return false
+    const reminder = activeReminder.value
+    const res = await recordReminderAction(reminder, 'skip')
+    if (!res.ok || !res.created || activeReminder.value !== reminder) return false
     clearTick()
     activeReminder.value = null
     currentSession.value = null
@@ -1291,7 +1307,7 @@ export function useStudyWellStore() {
       DEFAULT_EXERCISES[0]
 
     const res = await recordReminderAction(remSnapshot, 'accept')
-    if (!res.ok || !res.log) return false
+    if (!res.ok || !res.log || activeReminder.value !== remSnapshot) return false
     if (!res.created && committedActivityActionKeys.has(`rem:${res.log.id}`)) {
       return false
     }

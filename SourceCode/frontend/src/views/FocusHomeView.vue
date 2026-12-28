@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExercisePose from '@/components/ExercisePose.vue'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -165,7 +166,7 @@ const handleEndManually = async () => {
               cy="110"
               :r="ringRadius"
               fill="none"
-              :stroke="store.isDemoMode.value ? '#d97706' : '#2e7d63'"
+              :stroke="store.isDemoMode.value ? '#d97706' : 'var(--brand)'"
               stroke-width="10"
               stroke-linecap="round"
               :stroke-dasharray="ringCircumference"
@@ -386,10 +387,11 @@ const handleEndManually = async () => {
             :key="ex.id"
             class="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 transition hover:border-emerald-200 hover:bg-emerald-50/40"
           >
+            <ExercisePose :id="ex.id" class="compact-pose" />
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
                 <span
-                  class="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                  class="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium"
                   :class="[
                     CATEGORY_STYLE_META[ex.category].bgClass,
                     CATEGORY_STYLE_META[ex.category].textClass,

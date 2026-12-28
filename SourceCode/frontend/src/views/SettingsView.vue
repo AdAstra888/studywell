@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { accents, accent, tones, tone, selectTheme } from '@/utils/theme'
 import {
   RotateCcw,
   Eraser,
@@ -451,6 +452,26 @@ const formatFeedbackTime = (iso: string) => {
               </button>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+      <h2 class="font-bold text-slate-900">外观 · 保存在此浏览器</h2>
+      <div class="mt-3 flex flex-wrap gap-4 text-sm">
+        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="主题色">
+          主题色
+          <button v-for="(name, key) in accents" :key="key" :aria-pressed="accent === key"
+            class="rounded-xl border border-slate-200 px-3 py-2"
+            :class="accent === key ? 'bg-[#2e7d63] text-white' : ''"
+            @click="selectTheme(key, tone)">{{ name }}</button>
+        </div>
+        <div class="flex items-center gap-2" role="group" aria-label="明暗">
+          明暗
+          <button v-for="(name, key) in tones" :key="key" :aria-pressed="tone === key"
+            class="rounded-xl border border-slate-200 px-3 py-2"
+            :class="tone === key ? 'bg-[#2e7d63] text-white' : ''"
+            @click="selectTheme(accent, key)">{{ name }}</button>
         </div>
       </div>
     </section>

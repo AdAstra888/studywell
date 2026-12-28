@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExercisePose from '@/components/ExercisePose.vue'
 import { computed, ref, watch } from 'vue'
 import { CheckCircle2, Pause, Play, X, Sparkles, ShieldCheck, Hourglass } from 'lucide-vue-next'
 import {
@@ -98,6 +99,7 @@ const handleCancel = () => {
           </button>
         </div>
 
+        <ExercisePose :id="session.exercise.id" />
         <!-- Countdown Card -->
         <div class="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4">
           <div class="flex items-center justify-between gap-3">
@@ -106,7 +108,8 @@ const handleCancel = () => {
                 {{
                   countdownDone
                     ? '跟练倒计时已归零，请点击下方按钮手动确认完成'
-                    : '请跟随下方动作要点完成倒计时'
+                    : session.paused ? '已暂停，点击继续后恢复计时'
+                    : store.isDemoMode.value ? '仅演示流程，无需在加速时间内做完动作' : '请按下方动作要点跟练'
                 }}
               </p>
               <p
@@ -119,12 +122,12 @@ const handleCancel = () => {
             <button
               v-if="!countdownDone"
               type="button"
-              class="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-medium text-emerald-800 transition hover:bg-emerald-50"
+              class="flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-medium text-emerald-800 transition hover:bg-emerald-50"
               @click="store.togglePauseExercise()"
             >
               <Play v-if="session.paused" class="h-3.5 w-3.5" />
               <Pause v-else class="h-3.5 w-3.5" />
-              {{ session.paused ? '继续倒计时' : '暂停' }}
+              {{ session.paused ? '继续倒计时' : '暂停跟练' }}
             </button>
             <div
               v-else

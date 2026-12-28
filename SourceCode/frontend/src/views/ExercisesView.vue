@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import ExercisePose from '@/components/ExercisePose.vue'
 import { computed, ref } from 'vue'
+import { poses } from '@/data/poses'
 import { useRouter } from 'vue-router'
 import {
   PlayCircle,
@@ -22,6 +24,7 @@ const router = useRouter()
 const store = useStudyWellStore()
 const { showToast } = useToast()
 
+const quietOnly = ref(false)
 const activeCategory = ref<'all' | ExerciseCategory>('all')
 const managePreviewOpen = ref(false)
 const editorOpen = ref(false)
@@ -38,8 +41,10 @@ const categoryTabs: { key: 'all' | ExerciseCategory; label: string }[] = [
 ]
 
 const filteredExercises = computed(() => {
-  if (activeCategory.value === 'all') return store.exercises.value
-  return store.exercises.value.filter((item) => item.category === activeCategory.value)
+  return store.exercises.value.filter(item =>
+    (activeCategory.value === 'all' || item.category === activeCategory.value) &&
+    (!quietOnly.value || poses[item.id]?.quiet)
+  )
 })
 
 const openCreateExercise = () => {
@@ -157,9 +162,14 @@ const handleRestoreDefaults = () => {
         >
           {{ tab.label }}
         </button>
+        <button type="button" data-testid="quiet-only" :aria-pressed="quietOnly"
+          class="rounded-xl border border-emerald-500 px-3 py-2 text-xs font-semibold"
+          :class="quietOnly ? 'bg-[#2e7d63] text-white' : 'text-emerald-800'"
+          @click="quietOnly = !quietOnly">{{ quietOnly ? '✓ ' : '' }}安静坐姿</button>
       </div>
     </section>
 
+    <p v-if="quietOnly" class="text-sm text-slate-600">仅显示已标注的无声坐姿动作，排除含轻拍的动作。共 {{ filteredExercises.length }} 项。</p>
     <!-- Exercise Cards Grid -->
     <section
       v-if="filteredExercises.length > 0"
@@ -203,6 +213,7 @@ const handleRestoreDefaults = () => {
             </span>
           </div>
 
+          <ExercisePose :id="item.id" />
           <p class="mt-1 text-xs leading-relaxed text-slate-600">{{ item.benefit }}</p>
 
           <p class="mt-2.5 flex items-start gap-1.5 rounded-xl bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-500">
@@ -260,7 +271,7 @@ const handleRestoreDefaults = () => {
       class="rounded-3xl border border-dashed border-slate-200 bg-white p-10 text-center"
     >
       <p class="text-sm font-semibold text-slate-700">当前分类下暂无微运动动作</p>
-      <p class="mt-1 text-xs text-slate-500">可切换其他部位分类、新增本地动作或恢复默认动作库</p>
+      <p class="mt-1 text-xs text-slate-500">请切换部位分类或取消安静坐姿筛选</p>
       <div class="mt-4 flex justify-center gap-2">
         <button
           type="button"
