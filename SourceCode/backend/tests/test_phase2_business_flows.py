@@ -44,7 +44,7 @@ def test_user_setting_defaults_update_and_validation(phase2_server):
         assert setting["demoFocusSeconds"] == 10
         assert setting["demoSnoozeSeconds"] == 5
         assert setting["reminderEnabled"] is True
-        assert setting["soundEnabled"] is True
+        assert setting["soundEnabled"] is False
         assert isinstance(setting.get("updatedAt"), str) and setting["updatedAt"]
 
         valid_payload = _setting_payload()

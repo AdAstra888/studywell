@@ -139,7 +139,7 @@ DEFAULT_SETTING_VALUES: dict[str, Any] = {
     "demo_focus_seconds": 10,
     "demo_snooze_seconds": 5,
     "reminder_enabled": 1,
-    "sound_enabled": 1,
+    "sound_enabled": 0,
 }
 
 

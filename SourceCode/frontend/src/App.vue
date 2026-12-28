@@ -101,7 +101,8 @@ const handleRetryConnection = async () => {
 </script>
 
 <template>
-  <div class="min-h-screen w-full overflow-x-hidden bg-[#f5f7f5] text-slate-800">
+  <p v-if="store.booting.value" role="status" class="p-6">正在加载学憩…</p>
+  <div v-else :inert="store.isHydrating.value" class="min-h-screen w-full overflow-x-hidden bg-[#f5f7f5] text-slate-800">
     <!-- Top Header -->
     <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5 sm:py-3">

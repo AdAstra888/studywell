@@ -48,7 +48,7 @@ const phaseBadge = computed(() => {
     case 'running':
       return { text: '专注计时中', cls: 'bg-emerald-100 text-emerald-800' }
     case 'paused':
-      return { text: '已暂停', cls: 'bg-amber-100 text-amber-800' }
+      return { text: '已暂停 · 计时已停止', cls: 'bg-amber-100 text-amber-800' }
     case 'reminding':
       return { text: '柔和提醒已弹出', cls: 'bg-sky-100 text-sky-800' }
     case 'snoozed':
@@ -81,7 +81,7 @@ const handleStartFocus = async () => {
   if (!started) return
   showToast(
     store.isDemoMode.value
-      ? `已开始专注（演示加速 ${store.settings.value.demoFocusSeconds} 秒后触发柔和提醒）`
+      ? `已开始专注（演示加速 ${store.settings.value.demoFocusSeconds} 秒后结束）`
       : `已开始 ${store.settings.value.normalFocusMinutes} 分钟专注自习`,
     'success'
   )
@@ -111,7 +111,7 @@ const handleEndManually = async () => {
         <div>
           <h1 class="text-lg font-bold text-slate-900 sm:text-xl">自习专注计时</h1>
           <p class="mt-0.5 text-xs text-slate-500">
-            到点弹出低打扰柔和提醒，支持延后复弹、跳过不计完成或进入微运动跟练
+            到点按设置提醒。页面弹窗支持延后、跳过或跟练。
           </p>
         </div>
         <span
@@ -132,24 +132,24 @@ const handleEndManually = async () => {
         <div class="flex items-center gap-2">
           <Clock3 class="h-4 w-4 shrink-0 text-amber-600" />
           <span>
-            柔和提醒已延后，将在
+            延后剩余
             <strong data-testid="snooze-countdown" class="font-mono text-base">
               {{ formatSecondsClock(store.snoozeRemainingSeconds.value) }}
             </strong>
-            后再次弹出
+            后按偏好提醒
           </span>
         </div>
         <button
           type="button"
           class="rounded-xl border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"
-          @click="handleEndManually"
+          @click="store.cancelSnooze"
         >
-          取消等待
+          取消延后
         </button>
       </div>
 
       <!-- Timer Ring -->
-      <div class="my-6 flex flex-col items-center justify-center">
+      <div v-if="store.phase.value !== 'snoozed'" class="my-6 flex flex-col items-center justify-center">
         <div class="relative flex h-56 w-56 items-center justify-center sm:h-60 sm:w-60">
           <svg class="h-full w-full -rotate-90" viewBox="0 0 220 220" aria-hidden="true">
             <circle
@@ -289,6 +289,7 @@ const handleEndManually = async () => {
         <button
           v-if="
             store.isDemoMode.value &&
+            store.phase.value !== 'snoozed' &&
             store.phase.value !== 'reminding' &&
             store.phase.value !== 'exercising'
           "
@@ -298,7 +299,7 @@ const handleEndManually = async () => {
           @click="store.triggerReminderNowForDemo()"
         >
           <BellRing class="h-4 w-4" />
-          直接模拟到点提醒
+          演示到点（会生成专注记录）
         </button>
       </div>
 
@@ -312,7 +313,7 @@ const handleEndManually = async () => {
           3 分钟全链路演示路径
         </p>
         <p class="mt-1">
-          开始专注（{{ store.settings.value.demoFocusSeconds }} 秒）→ 测试暂停/恢复 → 到点弹出非阻塞柔和提醒 → 延后（{{ store.settings.value.demoSnoozeSeconds }} 秒后复弹）→ 接受并进入微运动（5 秒倒计时归零后手动确认完成）→ 前往「记录与看板」查看实时重算结果。
+          开始专注（{{ store.settings.value.demoFocusSeconds }} 秒）→ 测试暂停/恢复 → 开启页面弹窗后等待到点 → 延后（{{ store.settings.value.demoSnoozeSeconds }} 秒后复弹）→ 接受并进入微运动（5 秒倒计时归零后手动确认完成）→ 前往「记录与看板」查看实时重算结果。
         </p>
       </div>
     </section>
@@ -410,6 +411,7 @@ const handleEndManually = async () => {
             <button
               type="button"
               class="shrink-0 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-emerald-700 shadow-2xs ring-1 ring-emerald-200 transition hover:bg-[#2e7d63] hover:text-white"
+              :disabled="store.phase.value !== 'idle'"
               @click="store.startQuickExercise(ex)"
             >
               跟练

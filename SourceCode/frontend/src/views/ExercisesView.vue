@@ -223,6 +223,7 @@ const handleRestoreDefaults = () => {
             type="button"
             data-testid="btn-start-exercise-card"
             class="flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#2e7d63] px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-800"
+            :disabled="store.phase.value !== 'idle'"
             @click="store.startQuickExercise(item)"
           >
             <PlayCircle class="h-4 w-4" />

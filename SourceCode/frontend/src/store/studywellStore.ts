@@ -296,6 +296,8 @@ const inFlightActivityKeys = new Set<string>()
 const inFlightReminderKeys = new Set<string>()
 
 let tickId: number | null = null
+const booting = ref(true)
+let settingsQueue = Promise.resolve()
 let initialized = false
 let bootPromise: Promise<void> | null = null
 let hydrateSeq = 0
@@ -443,6 +445,7 @@ function loadLocalModeData(targetMode: AppMode) {
 }
 
 function rebuildIdempotencySets() {
+  restorePreferences()
   committedReminderKeys.clear()
   committedActivityActionKeys.clear()
   for (const r of reminders.value) {
@@ -538,6 +541,7 @@ async function hydrateFromBackend(): Promise<void> {
       actRes.length === 0
     ) {
       await resetUserDataApi(targetUid, 'demo', 'reseed')
+      forgetDelay('demo')
       const [s2, sess2, rem2, act2, fb2, stats2] = await Promise.all([
         getUserSetting(targetUid),
         listSessions(targetUid, 'demo'),
@@ -686,10 +690,100 @@ function pickRecommendedExercise(): ExerciseItem {
   return list[idx] ?? DEFAULT_EXERCISES[0]
 }
 
+const notificationEnabled = ref(false)
+const permission = ref<NotificationPermission | 'unsupported'>('unsupported')
+const pageTitle = document.title
+let deadline = 0
+let stored = false
+
+function preferenceKey(kind: string, target = mode.value) {
+  return ['studywell', runtimeEntry.value, target, activeUserIdFor(target), kind].join(':')
+}
+
+function checkPermission() {
+  permission.value = window.isSecureContext && 'Notification' in window
+    ? Notification.permission : 'unsupported'
+}
+
+async function toggleNotifications() {
+  const key = preferenceKey('notification')
+  checkPermission()
+  const enable = !notificationEnabled.value || permission.value !== 'granted'
+  if (enable && permission.value === 'default') {
+    try { permission.value = await Notification.requestPermission() }
+    catch { permission.value = 'unsupported' }
+  }
+  if (key !== preferenceKey('notification')) return
+  notificationEnabled.value = enable && permission.value === 'granted'
+  writeRaw(key, String(notificationEnabled.value))
+}
+
+function forgetDelay(target = mode.value) {
+  writeRaw(preferenceKey('delay', target), 'null')
+}
+
+function cancelSnooze() {
+  if (phase.value !== 'snoozed') return
+  forgetDelay()
+  resetInFlightTimerState()
+  syncIdleClock()
+}
+
+function updateDelay() {
+  const prev = activeReminder.value
+  if (phase.value !== 'snoozed' || !prev) return
+  if (stored && readJsonStrict<{ deadline: number } | null>(preferenceKey('delay'), null)?.deadline !== deadline) {
+    resetInFlightTimerState()
+    syncIdleClock()
+    return
+  }
+  snoozeRemainingSeconds.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+  if (!snoozeRemainingSeconds.value) {
+    forgetDelay()
+    triggerReminderForSession(prev.sessionId, prev.roundNo, prev.attemptNo + 1)
+  }
+}
+
+function restorePreferences() {
+  checkPermission()
+  notificationEnabled.value = readRaw(preferenceKey('notification')) === 'true' && permission.value === 'granted'
+  if (phase.value !== 'idle') return
+  const pending = readJsonStrict<{ deadline: number, reminder: ActiveReminderState } | null>(preferenceKey('delay'), null)
+  if (!pending?.reminder || !Number.isSafeInteger(pending.deadline)) return
+  const rem = pending.reminder
+  if (!sessions.value.some(s => s.id === rem.sessionId) ||
+      !reminders.value.some(r => r.sessionId === rem.sessionId && r.roundNo === rem.roundNo &&
+        r.attemptNo === rem.attemptNo && r.action === 'snooze')) {
+    forgetDelay()
+    return
+  }
+  stored = true
+  deadline = pending.deadline
+  activeReminder.value = rem
+  phase.value = 'snoozed'
+  startTickLoop()
+  updateDelay()
+}
+
 function triggerReminderForSession(sessionId: string, roundNo: number, attemptNo: number) {
   clearTick()
-  if (settings.value.reminderEnabled && settings.value.soundEnabled) {
+  if (settings.value.soundEnabled) {
     playReminderChime()
+  }
+  if (document.hidden) document.title = '休息时间到了 · ' + pageTitle
+  checkPermission()
+  if (notificationEnabled.value && permission.value === 'granted') {
+    try {
+      const notice = new Notification('学憩 · 休息时间到了', { silent: true, tag: preferenceKey('break') })
+      notice.onclick = () => { window.focus(); notice.close() }
+    } catch {
+      useToast().showToast('浏览器无法显示系统通知，请检查站点权限或使用页面弹窗', 'warning')
+    }
+  }
+  if (!settings.value.reminderEnabled) {
+    resetInFlightTimerState()
+    syncIdleClock()
+    return
   }
   const rec = pickRecommendedExercise()
   activeReminder.value = {
@@ -752,14 +846,7 @@ async function handleNaturalFocusCompletion(active: StudySession): Promise<void>
     upsertSessionLocal(finished)
   }
 
-  if (settings.value.reminderEnabled) {
-    triggerReminderForSession(finished.id, 1, 1)
-  } else {
-    clearTick()
-    currentSession.value = null
-    phase.value = 'idle'
-    syncIdleClock()
-  }
+  triggerReminderForSession(finished.id, 1, 1)
 }
 
 function startTickLoop() {
@@ -786,14 +873,8 @@ function startTickLoop() {
       return
     }
 
-    if (phase.value === 'snoozed' && activeReminder.value) {
-      if (snoozeRemainingSeconds.value <= 1) {
-        snoozeRemainingSeconds.value = 0
-        const prev = activeReminder.value
-        triggerReminderForSession(prev.sessionId, prev.roundNo, prev.attemptNo + 1)
-      } else {
-        snoozeRemainingSeconds.value -= 1
-      }
+    if (phase.value === 'snoozed') {
+      updateDelay()
       return
     }
 
@@ -865,7 +946,17 @@ async function recordReminderAction(
 export function useStudyWellStore() {
   if (!initialized) {
     initialized = true
-    void bootStoreOnce()
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        document.title = pageTitle
+        checkPermission()
+        updateDelay()
+      }
+    })
+    window.addEventListener('storage', e => {
+      if (e.key === preferenceKey('delay')) updateDelay()
+    })
+    void bootStoreOnce().finally(() => { booting.value = false })
   }
 
   const isDemoMode = computed(() => mode.value === 'demo')
@@ -902,7 +993,14 @@ export function useStudyWellStore() {
     }
   }
 
-  const updateSettings = async (patch: Partial<UserSetting>): Promise<boolean> => {
+  const updateSettings = (patch: Partial<UserSetting>): Promise<boolean> => {
+    const scope = preferenceKey('settings')
+    const result = settingsQueue.then(() => scope === preferenceKey('settings') && saveSettings(patch))
+    settingsQueue = result.then(() => {}, () => {})
+    return result
+  }
+
+  const saveSettings = async (patch: Partial<UserSetting>): Promise<boolean> => {
     if (!requireBackendOnline()) return false
 
     const next: UserSetting = {
@@ -922,6 +1020,7 @@ export function useStudyWellStore() {
           reminderEnabled: next.reminderEnabled,
           soundEnabled: next.soundEnabled,
         })
+        if (next.userId !== currentActiveUserId()) return false
         settings.value = saved
         syncIdleClock()
         return true
@@ -941,7 +1040,7 @@ export function useStudyWellStore() {
   const startFocus = async (): Promise<boolean> => {
     if (phase.value !== 'idle') return false
     if (!requireBackendOnline()) return false
-    if (settings.value.reminderEnabled && settings.value.soundEnabled) {
+    if (settings.value.soundEnabled) {
       unlockReminderAudio()
     }
 
@@ -1014,7 +1113,7 @@ export function useStudyWellStore() {
   const resumeFocus = async (): Promise<boolean> => {
     if (phase.value !== 'paused' || !currentSession.value) return false
     if (!requireBackendOnline()) return false
-    if (settings.value.reminderEnabled && settings.value.soundEnabled) {
+    if (settings.value.soundEnabled) {
       unlockReminderAudio()
     }
     const active = currentSession.value
@@ -1088,7 +1187,7 @@ export function useStudyWellStore() {
   }
 
   const triggerReminderNowForDemo = async (): Promise<boolean> => {
-    if (phase.value === 'reminding' || phase.value === 'exercising') return false
+    if (phase.value === 'snoozed' || phase.value === 'reminding' || phase.value === 'exercising') return false
     if (!requireBackendOnline()) return false
 
     clearTick()
@@ -1154,9 +1253,17 @@ export function useStudyWellStore() {
   // Reminder actions: snooze / skip / accept
   const snoozeReminder = async (): Promise<boolean> => {
     if (phase.value !== 'reminding' || !activeReminder.value) return false
-    const res = await recordReminderAction(activeReminder.value, 'snooze')
+    const reminder = activeReminder.value
+    const res = await recordReminderAction(reminder, 'snooze')
+    if (activeReminder.value !== reminder) return false
     if (!res.ok || !res.created) return false
     snoozeRemainingSeconds.value = snoozeSecondsForCurrentMode()
+    deadline = Date.now() + snoozeRemainingSeconds.value * 1000
+    const key = preferenceKey('delay')
+    const payload = JSON.stringify({ deadline, reminder })
+    writeRaw(key, payload)
+    stored = readRaw(key) === payload
+    if (!stored) useToast().showToast('浏览器无法保存延后时间，请保持页面打开', 'warning')
     phase.value = 'snoozed'
     startTickLoop()
     return true
@@ -1208,7 +1315,7 @@ export function useStudyWellStore() {
   }
 
   const startQuickExercise = (exercise: ExerciseItem) => {
-    if (phase.value === 'exercising') return
+    if (phase.value !== 'idle') return
     clearTick()
     const countdownSec = getExerciseCountdownSeconds(exercise)
     const uid = makeId('quick')
@@ -1463,6 +1570,7 @@ export function useStudyWellStore() {
     const deletedReminderIds = new Set(
       reminders.value.filter((r) => r.sessionId === id).map((r) => r.id)
     )
+    if (activeReminder.value?.sessionId === id) cancelSnooze()
     sessions.value = sessions.value.filter((s) => s.id !== id)
     reminders.value = reminders.value.filter((r) => r.sessionId !== id)
     const nowIso = new Date().toISOString()
@@ -1591,6 +1699,7 @@ export function useStudyWellStore() {
       const targetUid = activeUserIdFor('demo')
       try {
         await resetUserDataApi(targetUid, 'demo', 'reseed')
+        forgetDelay('demo')
         if (mode.value === 'demo') {
           resetInFlightTimerState()
           await hydrateFromBackend()
@@ -1608,6 +1717,7 @@ export function useStudyWellStore() {
     writeJson(keyFor('demo', 'settings'), defaultSettingsFor('demo'))
     writeJson(keyFor('demo', 'sessions'), clone(INITIAL_DEMO_SESSIONS))
     writeJson(keyFor('demo', 'reminders'), clone(INITIAL_DEMO_REMINDERS))
+    forgetDelay('demo')
     writeJson(keyFor('demo', 'activities'), clone(INITIAL_DEMO_RECORDS))
     writeJson(keyFor('demo', 'feedbacks'), [])
 
@@ -1625,6 +1735,7 @@ export function useStudyWellStore() {
       const targetUid = activeUserIdFor(targetMode)
       try {
         await resetUserDataApi(targetUid, targetMode, 'clear')
+        forgetDelay(targetMode)
         if (mode.value === targetMode) {
           resetInFlightTimerState()
           sessions.value = []
@@ -1645,6 +1756,7 @@ export function useStudyWellStore() {
 
     writeJson(keyFor(targetMode, 'sessions'), [])
     writeJson(keyFor(targetMode, 'reminders'), [])
+    forgetDelay(targetMode)
     writeJson(keyFor(targetMode, 'activities'), [])
     writeJson(keyFor(targetMode, 'feedbacks'), [])
 
@@ -1910,6 +2022,7 @@ export function useStudyWellStore() {
   return {
     runtimeEntry,
     backendAvailable,
+    booting,
     backendChecked,
     backendOnline,
     backendDisconnected,
@@ -1948,6 +2061,10 @@ export function useStudyWellStore() {
     endFocusManually,
     triggerReminderNowForDemo,
     snoozeReminder,
+    cancelSnooze,
+    toggleNotifications,
+    notificationEnabled,
+    permission,
     skipReminder,
     acceptReminderAndStartExercise,
     startQuickExercise,

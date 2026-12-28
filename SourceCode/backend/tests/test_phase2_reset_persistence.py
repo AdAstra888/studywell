@@ -184,7 +184,7 @@ def test_reset_demo_and_normal_isolation_and_validation(phase2_server):
         assert demo_setting["demoFocusSeconds"] == 10
         assert demo_setting["demoSnoozeSeconds"] == 5
         assert demo_setting["reminderEnabled"] is True
-        assert demo_setting["soundEnabled"] is True
+        assert demo_setting["soundEnabled"] is False
 
         # 示例近 7 天统计基准：completed=6、skip=3、snooze=2，达标率 6/(6+3)。
         today_utc8 = (datetime.now(timezone.utc) + timedelta(hours=8)).date()

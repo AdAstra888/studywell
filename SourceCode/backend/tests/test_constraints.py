@@ -182,7 +182,7 @@ def test_user_setting_defaults_match_contract(conn):
     assert row["demo_focus_seconds"] == 10
     assert row["demo_snooze_seconds"] == 5
     assert row["reminder_enabled"] == 1
-    assert row["sound_enabled"] == 1
+    assert row["sound_enabled"] == 0
 
 
 @pytest.mark.parametrize(

@@ -73,7 +73,7 @@ const handleToggleReminderEnabled = async () => {
   const nextVal = !store.settings.value.reminderEnabled
   const ok = await store.updateSettings({ reminderEnabled: nextVal })
   if (ok) {
-    showToast(nextVal ? '已开启专注结束柔和休息提醒' : '已关闭专注结束休息提醒', 'info')
+    showToast(nextVal ? '已开启页面弹窗' : '已关闭页面弹窗', 'info')
   }
 }
 
@@ -462,16 +462,16 @@ const formatFeedbackTime = (iso: string) => {
     >
       <div class="flex items-center gap-2">
         <Bell class="h-4 w-4 text-emerald-700" />
-        <h2 class="text-sm font-bold text-slate-900">通用提醒偏好（跨模式共享）</h2>
+        <h2 class="text-sm font-bold text-slate-900">提醒方式</h2>
       </div>
       <p class="mt-1 text-xs text-slate-500">
-        以上开关在演示模式与正常模式间共享；登录用户的个人提醒偏好在重置演示示例数据时保持不变。
+        三种方式可单独开启。登录后弹窗与声音跨模式共享，系统通知仅保存在此浏览器的当前账号和模式。后台可能延迟，关页后无法送达，重新打开时会检查延后提醒。
       </p>
 
       <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button
           type="button"
-          data-testid="toggle-reminder-enabled"
+          data-testid="toggle-reminder-enabled" :aria-pressed="store.settings.value.reminderEnabled"
           class="flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition"
           :class="
             store.settings.value.reminderEnabled
@@ -483,7 +483,7 @@ const formatFeedbackTime = (iso: string) => {
           <div class="flex items-center gap-2.5">
             <Bell class="h-4 w-4 shrink-0 text-emerald-700" />
             <div>
-              <p class="text-xs font-semibold text-slate-900">开启休息提醒</p>
+              <p class="text-xs font-semibold text-slate-900">页面弹窗</p>
               <p class="text-[11px] text-slate-500">专注结束后弹出非阻塞柔和提醒</p>
             </div>
           </div>
@@ -510,7 +510,7 @@ const formatFeedbackTime = (iso: string) => {
         >
           <button
             type="button"
-            data-testid="toggle-sound-enabled"
+            data-testid="toggle-sound-enabled" :aria-pressed="store.settings.value.soundEnabled"
             class="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
             @click="handleToggleSoundEnabled"
           >
@@ -543,6 +543,19 @@ const formatFeedbackTime = (iso: string) => {
             试听提示音
           </button>
         </div>
+        <button type="button" data-testid="toggle-notifications"
+          class="flex items-center justify-between gap-3 rounded-2xl border border-slate-300 px-4 py-3 text-left text-sm font-semibold text-slate-900 sm:col-span-2"
+          :disabled="['unsupported','denied'].includes(store.permission.value)"
+          :aria-pressed="store.notificationEnabled.value && store.permission.value === 'granted'"
+          @click="store.toggleNotifications">
+          系统通知
+          <span class="text-xs text-slate-600" aria-live="polite">
+            {{ store.permission.value === 'unsupported' ? '浏览器或当前连接不支持'
+              : store.permission.value === 'denied' ? '权限被拒绝，请在站点设置中允许'
+              : store.permission.value === 'default' ? '点击授权并开启'
+              : store.notificationEnabled.value ? '已开启' : '已关闭' }}
+          </span>
+        </button>
       </div>
     </section>
 
