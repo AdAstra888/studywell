@@ -372,6 +372,54 @@ header [data-testid="mode-switcher"] button {
   box-shadow: 0 4px 0 var(--home-card-shadow);
 }
 
+.home-tl-divider {
+  width: 2px;
+  height: 44px;
+  border-radius: 2px;
+  background-color: var(--home-ink-border-soft);
+  flex-shrink: 0;
+}
+
+.home-tl-node {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.home-tl-node--focus {
+  background-color: var(--color-emerald-100);
+  color: var(--color-emerald-900);
+}
+
+.home-tl-node--exercise {
+  background-color: var(--stat-move-bg);
+  color: var(--stat-move-text);
+}
+
+.home-tl-node--empty {
+  background-color: var(--color-slate-100);
+  color: var(--color-slate-700);
+}
+
+.home-tl-node--next {
+  background-color: var(--tl-next-bg);
+  color: var(--tl-next-text);
+  border: 1.8px dashed var(--tl-next-border);
+}
+
+.home-tl-dash {
+  flex: 1 1 10px;
+  min-width: 10px;
+  max-width: 36px;
+  height: 0;
+  border-top: 2px dashed var(--tl-dash-color);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .home-desk-canvas,
   .home-desk-canvas *,
