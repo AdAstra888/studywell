@@ -271,7 +271,7 @@ const handleStartPractice = (item: ExerciseItem) => {
             </div>
 
             <span
-              class="micro-posture-pill shrink-0"
+              class="micro-posture-pill inline-flex shrink-0"
               :class="{ 'is-expand': !isQuietExercise(item) }"
             >
               {{ getPoseMeta(item).postureBadge }}

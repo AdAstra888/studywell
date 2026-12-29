@@ -642,7 +642,6 @@ header [data-testid="mode-switcher"] button {
 }
 
 .micro-posture-pill {
-  display: inline-flex;
   align-items: center;
   border-radius: 999px;
   border: 1.5px solid var(--home-ink-border-soft);
@@ -934,4 +933,138 @@ header [data-testid="mode-switcher"] button {
 
 .micro-review-item.is-selected {
   box-shadow: 0 0 0 2px var(--brand);
+}
+
+/* Dark-Mode Tokens for Micro-Exercise A-Edition (WCAG AA >= 4.5:1 across all brightness levels) */
+[data-tone="dark"] .micro-desk-canvas {
+  --home-canvas-bg: color-mix(in srgb, var(--color-white, #1b2737) 72%, var(--surface, #101722) 28%);
+  --home-dot-color: rgba(216, 229, 244, 0.11);
+  --home-ink-border: #7d92ab;
+  --home-ink-border-soft: rgba(148, 169, 194, 0.34);
+  --home-ink-shadow: rgba(2, 6, 16, 0.48);
+  --home-card-shadow: rgba(2, 6, 16, 0.34);
+  --sw-sticker-ink: #1e2836;
+  --sw-sticker-fill: #e0e8f2;
+  --sw-sticker-accent: var(--brand-text);
+  --sw-sticker-warn: #f49b72;
+  --sw-sticker-guide: rgba(216, 229, 244, 0.38);
+  --sw-sticker-shadow: drop-shadow(0 0 1px rgba(216, 225, 236, 0.34)) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.28));
+  --micro-expand-bg: #462c1f;
+  --micro-expand-text: #ffdfd0;
+  --micro-expand-border: #9a5d3e;
+  --micro-warn-bg: #4a2a1e;
+  --micro-warn-text: #ffded0;
+  --micro-warn-border: #b86c4b;
+  --micro-pause-bg: #473216;
+  --micro-pause-text: #ffe5a8;
+  --micro-pause-border: #b58435;
+  --micro-overlay-bg: rgba(2, 8, 23, 0.68);
+
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
+}
+
+[data-tone="dark"] .micro-sticker-card.is-featured {
+  border-color: var(--brand-text);
+}
+
+[data-tone="dark"] .micro-cat-pill--cervical {
+  background-color: #193b31;
+  color: #c7f7e4;
+}
+
+[data-tone="dark"] .micro-cat-pill--shoulder {
+  background-color: #4a2a21;
+  color: #ffdad0;
+}
+
+[data-tone="dark"] .micro-cat-pill--eye {
+  background-color: #1c3452;
+  color: #d0e7ff;
+}
+
+[data-tone="dark"] .micro-cat-pill--wrist {
+  background-color: #453418;
+  color: #ffe7b0;
+}
+
+[data-tone="dark"] .micro-cat-pill--ankle {
+  background-color: #352752;
+  color: #e4d6ff;
+}
+
+[data-tone="dark"] .micro-cat-pill--breathing {
+  background-color: #183a3d;
+  color: #c2f5f2;
+}
+
+[data-tone="dark"] .micro-pose-callout--accent {
+  border-color: var(--brand-text);
+}
+
+[data-tone="dark"] .micro-step-pill.is-reviewing {
+  outline-color: #f6b756;
+}
+
+[data-tone="dark"] .micro-icon-btn--danger:hover {
+  border-color: #fb7185;
+  background-color: #502337;
+  color: #ffcada;
+}
+
+/* Mobile First-Screen Precision Tuning (360 / 390 / 430) */
+@media (max-width: 639px) {
+  .micro-desk-canvas {
+    border-radius: 22px;
+  }
+
+  .micro-desk-canvas.is-practice-calm {
+    padding: 12px 12px 14px;
+  }
+
+  .micro-filter-pill {
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  .micro-pose-figure--practice .micro-pose-svg {
+    height: 126px;
+    max-width: 210px;
+  }
+
+  .micro-practice-stage [data-testid="practice-controls-row"] {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .micro-practice-stage [data-testid="btn-review-prev-step"],
+  .micro-practice-stage [data-testid="btn-open-step-review"] {
+    padding-left: 9px;
+    padding-right: 9px;
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .micro-practice-stage [data-testid="btn-toggle-pause-exercise"] {
+    min-width: 102px;
+    padding-left: 12px;
+    padding-right: 12px;
+    font-size: 13px;
+    height: 46px;
+    min-height: 46px;
+  }
+
+  .micro-practice-stage [data-testid="confirm-complete-exercise"] {
+    min-width: 0;
+    height: 46px;
+    min-height: 46px;
+    padding-left: 12px;
+    padding-right: 12px;
+    font-size: 13px;
+  }
+
+  .micro-return-live-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+  }
 }
