@@ -73,8 +73,15 @@ input[type="range"].appearance-slider {
   button, nav a, select, input { min-height: 44px; min-width: 44px; }
   input, textarea, select { font-size: 16px; }
   nav[aria-label="移动端导航"] { padding-bottom: max(.45rem, env(safe-area-inset-bottom)); }
-  main { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  main { padding-bottom: calc(7.75rem + env(safe-area-inset-bottom)); }
   [class~="text-[11px]"], [class~="text-[10px]"], .text-xs { font-size: .8125rem; line-height: 1.5; }
+  header [data-testid="demo-mode-banner"],
+  header [data-testid="normal-mode-banner"],
+  header [data-testid="mode-switching-banner"],
+  header [data-testid="persistence-mode-badge"] {
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
   [data-testid="exercise-guide-modal"] > div { max-height: 94dvh; }
 }
 :root[data-tone="dark"] {
@@ -287,9 +294,24 @@ header [data-testid="mode-switcher"] button {
   }
 }
 
-@media (max-width: 960px) {
-  .desk-stickers-layer {
+@media (max-width: 1023px) {
+  .desk-sticker--book,
+  .desk-sticker--pencil {
     display: none;
+  }
+
+  .desk-sticker--headphones {
+    width: 48px;
+    left: 6px;
+    top: 2px;
+    transform: rotate(-8deg);
+  }
+
+  .desk-sticker--coffee {
+    width: 42px;
+    right: 8px;
+    top: 0px;
+    transform: rotate(8deg);
   }
 }
 

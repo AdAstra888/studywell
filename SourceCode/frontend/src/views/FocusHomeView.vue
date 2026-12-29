@@ -329,8 +329,8 @@ const handleStartQuickExercise = () => {
     </div>
 
     <!-- Main Desk Stage: Stickers + Pixel-Locked Hero Clock & Controls -->
-    <div class="relative z-10 flex flex-col items-center pt-2 pb-4 sm:pt-4 sm:pb-5">
-      <!-- 4 Original Stationery Stickers (smoothly fade out in Focus Calm) -->
+    <div class="relative z-10 flex flex-col items-center pt-[62px] pb-3.5 sm:pt-[64px] sm:pb-5 lg:pt-4">
+      <!-- Original Stationery Stickers (4 on desktop >=1024px, 2 mini corner stickers on <1024px; smooth calm fade-out) -->
       <DeskStickers :faded="isFocusCalm" />
 
       <!-- Hero Core: Strictly top-anchored geometry for zero layout shift across idle/running/paused -->
@@ -338,7 +338,7 @@ const handleStartQuickExercise = () => {
         <!-- Central Circular Ring Clock (position & size locked) -->
         <div
           data-testid="focus-dial"
-          class="focus-dial relative flex h-[228px] w-[228px] shrink-0 items-center justify-center sm:h-[252px] sm:w-[252px]"
+          class="focus-dial relative flex h-[220px] w-[220px] shrink-0 items-center justify-center sm:h-[252px] sm:w-[252px]"
         >
           <svg
             class="h-full w-full"

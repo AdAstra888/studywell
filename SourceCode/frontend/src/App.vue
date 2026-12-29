@@ -53,8 +53,13 @@ const currentName = computed(() => String(route.name ?? 'focus'))
 const persistenceModeLabel = computed(() => {
   if (!store.backendChecked.value) return ''
   return store.backendAvailable.value
-    ? '后端持久化模式（数据实时保存到服务端数据库）'
-    : '纯前端静态模式（仅保存在当前浏览器）'
+    ? '后端持久化（服务端实时保存）'
+    : '纯前端静态（仅本地浏览器保存）'
+})
+
+const persistenceModeShortLabel = computed(() => {
+  if (!store.backendChecked.value) return ''
+  return store.backendAvailable.value ? '服务端实时保存' : '本地静态保存'
 })
 
 const handleToggleMode = async (target: 'demo' | 'normal') => {
@@ -254,43 +259,53 @@ const handleRetryConnection = async () => {
         data-testid="mode-switching-banner"
         role="status"
         aria-live="polite"
-        class="border-t border-slate-200 bg-slate-100 px-3 py-1.5 text-center text-[11px] font-medium text-slate-700 sm:text-xs"
+        class="border-t border-slate-200 bg-slate-100 px-2.5 py-1 text-center text-[11px] font-medium text-slate-700 sm:px-3 sm:py-1.5 sm:text-xs"
       >
         <span>正在切换模式… 正在同步设置与计时状态</span>
       </div>
       <div
         v-else-if="store.isDemoMode.value"
         data-testid="demo-mode-banner"
-        class="border-t border-amber-200/70 bg-amber-50/90 px-3 py-1.5 text-center text-[11px] font-medium text-amber-900 sm:text-xs"
+        class="border-t border-amber-200/80 bg-amber-50 px-2.5 py-1 text-center text-[11px] font-medium text-amber-900 sm:px-3 sm:py-1.5 sm:text-xs"
       >
-        <span>
-          当前为「演示模式」：全链路时间加速（专注 {{ store.settings.value.demoFocusSeconds }} 秒 · 延后 {{ store.settings.value.demoSnoozeSeconds }} 秒 · 微运动 5 秒），示例数据独立存储
-        </span>
-        <span
-          v-if="persistenceModeLabel"
-          data-testid="persistence-mode-badge"
-          class="ml-2 inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-amber-200/80"
-        >
-          <Database class="h-3 w-3 text-emerald-700" />
-          {{ persistenceModeLabel }}
-        </span>
+        <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+          <span class="hidden sm:inline">
+            快速体验：专注 {{ store.settings.value.demoFocusSeconds }} 秒 · 延后 {{ store.settings.value.demoSnoozeSeconds }} 秒 · 动作 5 秒，与正常记录隔离
+          </span>
+          <span class="sm:hidden">
+            快速体验({{ store.settings.value.demoFocusSeconds }}秒) · 隔离存储
+          </span>
+          <span
+            v-if="persistenceModeLabel"
+            data-testid="persistence-mode-badge"
+            class="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-amber-200"
+          >
+            <Database class="h-3 w-3 shrink-0 text-emerald-700" />
+            <span class="hidden sm:inline">{{ persistenceModeLabel }}</span>
+            <span class="sm:hidden">{{ persistenceModeShortLabel }}</span>
+          </span>
+        </div>
       </div>
       <div
         v-else
         data-testid="normal-mode-banner"
-        class="border-t border-emerald-200/70 bg-emerald-50/70 px-3 py-1.5 text-center text-[11px] font-medium text-emerald-900 sm:text-xs"
+        class="border-t border-emerald-200/80 bg-emerald-50 px-2.5 py-1 text-center text-[11px] font-medium text-emerald-900 sm:px-3 sm:py-1.5 sm:text-xs"
       >
-        <span>
-          当前为「正常模式」：真实时长（专注 {{ store.settings.value.normalFocusMinutes }} 分钟 · 延后 {{ store.settings.value.normalSnoozeMinutes }} 分钟 · 动作真实时长），与示例数据完全隔离
-        </span>
-        <span
-          v-if="persistenceModeLabel"
-          data-testid="persistence-mode-badge"
-          class="ml-2 inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-emerald-200/80"
-        >
-          <Database class="h-3 w-3 text-emerald-700" />
-          {{ persistenceModeLabel }}
-        </span>
+        <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+          <span class="hidden sm:inline">
+            真实计时（专注 {{ store.settings.value.normalFocusMinutes }} 分钟 · 延后 {{ store.settings.value.normalSnoozeMinutes }} 分钟），与示例数据隔离
+          </span>
+          <span class="sm:hidden">真实计时 · 与示例隔离</span>
+          <span
+            v-if="persistenceModeLabel"
+            data-testid="persistence-mode-badge"
+            class="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-emerald-200"
+          >
+            <Database class="h-3 w-3 shrink-0 text-emerald-700" />
+            <span class="hidden sm:inline">{{ persistenceModeLabel }}</span>
+            <span class="sm:hidden">{{ persistenceModeShortLabel }}</span>
+          </span>
+        </div>
       </div>
 
       <!-- Backend Disconnected Warning Banner (strictly shown if server becomes unreachable) -->
