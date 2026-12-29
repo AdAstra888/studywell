@@ -102,7 +102,11 @@ const handleSkip = async () => {
 <template>
   <Transition name="fade-slide">
     <aside
-      v-if="store.phase.value === 'reminding' && store.activeReminder.value"
+      v-if="
+        store.phase.value === 'reminding' &&
+        store.activeReminder.value &&
+        store.reminderPopupVisible.value
+      "
       data-testid="gentle-reminder-card"
       role="status"
       aria-live="polite"

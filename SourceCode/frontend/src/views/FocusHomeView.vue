@@ -51,7 +51,9 @@ const phaseBadge = computed(() => {
     case 'paused':
       return { text: '已暂停 · 计时已停止', cls: 'bg-amber-100 text-amber-800' }
     case 'reminding':
-      return { text: '柔和提醒已弹出', cls: 'bg-sky-100 text-sky-800' }
+      return store.reminderPopupVisible.value
+        ? { text: '柔和提醒已弹出', cls: 'bg-sky-100 text-sky-800' }
+        : { text: '有未处理提醒', cls: 'bg-sky-100 text-sky-800' }
     case 'snoozed':
       return { text: '提醒已延后等待中', cls: 'bg-amber-100 text-amber-800' }
     case 'exercising':
@@ -59,6 +61,11 @@ const phaseBadge = computed(() => {
     default:
       return { text: '准备就绪', cls: 'bg-slate-100 text-slate-600' }
   }
+})
+
+const pendingReminderExerciseTitle = computed(() => {
+  const id = store.activeReminder.value?.recommendedExerciseId
+  return (id ? store.findExerciseById(id)?.title : undefined) ?? '推荐微运动'
 })
 
 const quickExercises = computed(() => store.exercises.value.slice(0, 3))
@@ -122,6 +129,35 @@ const handleEndManually = async () => {
         >
           {{ phaseBadge.text }}
         </span>
+      </div>
+
+      <!-- Inline Unhandled Reminder Entry (shown when floating popup was already displayed or owned by another tab) -->
+      <div
+        v-if="
+          store.phase.value === 'reminding' &&
+          store.activeReminder.value &&
+          !store.reminderPopupVisible.value
+        "
+        data-testid="pending-reminder-entry"
+        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900"
+      >
+        <div class="flex min-w-0 items-center gap-2.5">
+          <BellRing class="h-4 w-4 shrink-0 text-emerald-700" />
+          <div class="min-w-0">
+            <p class="font-semibold text-slate-900">有 1 条未处理的休息提醒</p>
+            <p class="mt-0.5 truncate text-xs text-slate-600">
+              推荐动作：{{ pendingReminderExerciseTitle }}，可随时处理或延后
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="btn-open-pending-reminder"
+          class="inline-flex min-h-[44px] min-w-[88px] shrink-0 items-center justify-center rounded-xl bg-[#2e7d63] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800"
+          @click="store.openPendingReminderCard()"
+        >
+          立即处理
+        </button>
       </div>
 
       <!-- Snooze Countdown Alert Banner -->

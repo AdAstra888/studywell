@@ -213,19 +213,23 @@ export function listSessions(userId: string, source: RecordSource): Promise<Stud
   return requestJson<StudySession[]>(`/api/v1/sessions?${qs.toString()}`)
 }
 
-export function createSessionApi(payload: {
-  id: string
-  userId: string
-  source: RecordSource
-  status: StudySessionStatus
-  plannedFocusSeconds: number
-  elapsedFocusSeconds: number
-  startedAt: string | null
-  endedAt?: string | null
-}): Promise<StudySession> {
+export function createSessionApi(
+  payload: {
+    id: string
+    userId: string
+    source: RecordSource
+    status: StudySessionStatus
+    plannedFocusSeconds: number
+    elapsedFocusSeconds: number
+    startedAt: string | null
+    endedAt?: string | null
+  },
+  options?: { keepalive?: boolean }
+): Promise<StudySession> {
   return requestJson<StudySession>('/api/v1/sessions', {
     method: 'POST',
     body: JSON.stringify(payload),
+    keepalive: options?.keepalive,
   })
 }
 
@@ -236,11 +240,13 @@ export function patchSessionApi(
     elapsedFocusSeconds?: number
     startedAt?: string | null
     endedAt?: string | null
-  }
+  },
+  options?: { keepalive?: boolean }
 ): Promise<StudySession> {
   return requestJson<StudySession>(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
+    keepalive: options?.keepalive,
   })
 }
 
