@@ -40,11 +40,15 @@ const normalFocusPresets = [
 const ringRadius = 92
 const ringCircumference = 2 * Math.PI * ringRadius
 const ringOffset = computed(() => {
+  if (store.isSwitchingMode.value) return ringCircumference
   const pct = store.focusProgressPercent.value / 100
   return ringCircumference * (1 - pct)
 })
 
 const phaseBadge = computed(() => {
+  if (store.isSwitchingMode.value) {
+    return { text: '正在同步模式状态…', cls: 'bg-slate-100 text-slate-600' }
+  }
   switch (store.phase.value) {
     case 'running':
       return { text: '专注计时中', cls: 'bg-emerald-100 text-emerald-800' }
@@ -202,7 +206,13 @@ const handleEndManually = async () => {
               cy="110"
               :r="ringRadius"
               fill="none"
-              :stroke="store.isDemoMode.value ? '#d97706' : 'var(--brand)'"
+              :stroke="
+                store.isSwitchingMode.value
+                  ? '#94a3b8'
+                  : store.isDemoMode.value
+                    ? '#d97706'
+                    : 'var(--brand)'
+              "
               stroke-width="10"
               stroke-linecap="round"
               :stroke-dasharray="ringCircumference"
@@ -215,10 +225,17 @@ const handleEndManually = async () => {
               data-testid="focus-clock"
               class="font-mono text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl"
             >
-              {{ formatSecondsClock(store.focusRemainingSeconds.value) }}
+              {{
+                store.isSwitchingMode.value
+                  ? '--:--'
+                  : formatSecondsClock(store.focusRemainingSeconds.value)
+              }}
             </span>
             <span class="mt-2 text-xs text-slate-500">
-              <template v-if="store.isDemoMode.value">
+              <template v-if="store.isSwitchingMode.value">
+                正在同步模式状态…
+              </template>
+              <template v-else-if="store.isDemoMode.value">
                 演示加速 {{ store.settings.value.demoFocusSeconds }} 秒 · 正常为 {{ store.settings.value.normalFocusMinutes }} 分钟
               </template>
               <template v-else>
@@ -226,7 +243,11 @@ const handleEndManually = async () => {
               </template>
             </span>
             <span
-              v-if="store.currentSession.value && (store.phase.value === 'running' || store.phase.value === 'paused')"
+              v-if="
+                !store.isSwitchingMode.value &&
+                store.currentSession.value &&
+                (store.phase.value === 'running' || store.phase.value === 'paused')
+              "
               data-testid="elapsed-focus-readout"
               class="mt-1 text-[11px] font-medium text-emerald-700"
             >
@@ -237,7 +258,7 @@ const handleEndManually = async () => {
       </div>
 
       <!-- Duration Preset Pills -->
-      <div class="mb-5">
+      <div v-if="!store.isSwitchingMode.value" class="mb-5">
         <p class="mb-2 text-center text-xs font-medium text-slate-500">
           {{ store.isDemoMode.value ? '演示模式加速时长（秒）' : '正常模式真实专注时长（分钟）' }}
         </p>
@@ -246,7 +267,7 @@ const handleEndManually = async () => {
             v-for="preset in demoFocusPresets"
             :key="preset.sec"
             type="button"
-            :disabled="store.phase.value !== 'idle'"
+            :disabled="store.isSwitchingMode.value || store.phase.value !== 'idle'"
             class="rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50"
             :class="
               store.settings.value.demoFocusSeconds === preset.sec
@@ -263,7 +284,7 @@ const handleEndManually = async () => {
             v-for="preset in normalFocusPresets"
             :key="preset.min"
             type="button"
-            :disabled="store.phase.value !== 'idle'"
+            :disabled="store.isSwitchingMode.value || store.phase.value !== 'idle'"
             class="rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50"
             :class="
               store.settings.value.normalFocusMinutes === preset.min
@@ -283,17 +304,19 @@ const handleEndManually = async () => {
           v-if="store.phase.value === 'idle'"
           type="button"
           data-testid="btn-start-focus"
+          :disabled="store.isSwitchingMode.value"
           class="flex min-w-[160px] items-center justify-center gap-2 rounded-2xl bg-[#2e7d63] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 active:scale-[0.99]"
           @click="handleStartFocus"
         >
           <Play class="h-4 w-4" />
-          开始专注
+          {{ store.isSwitchingMode.value ? '正在切换模式…' : '开始专注' }}
         </button>
 
         <button
           v-if="store.phase.value === 'running'"
           type="button"
           data-testid="btn-pause-focus"
+          :disabled="store.isSwitchingMode.value"
           class="flex min-w-[140px] items-center justify-center gap-2 rounded-2xl bg-amber-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-600"
           @click="store.pauseFocus()"
         >
@@ -305,6 +328,7 @@ const handleEndManually = async () => {
           v-if="store.phase.value === 'paused'"
           type="button"
           data-testid="btn-resume-focus"
+          :disabled="store.isSwitchingMode.value"
           class="flex min-w-[140px] items-center justify-center gap-2 rounded-2xl bg-[#2e7d63] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800"
           @click="store.resumeFocus()"
         >
@@ -316,6 +340,7 @@ const handleEndManually = async () => {
           v-if="store.phase.value === 'running' || store.phase.value === 'paused'"
           type="button"
           data-testid="btn-end-focus"
+          :disabled="store.isSwitchingMode.value"
           class="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
           @click="handleEndManually"
         >
@@ -325,6 +350,7 @@ const handleEndManually = async () => {
 
         <button
           v-if="
+            !store.isSwitchingMode.value &&
             store.isDemoMode.value &&
             store.phase.value !== 'snoozed' &&
             store.phase.value !== 'reminding' &&
@@ -332,6 +358,7 @@ const handleEndManually = async () => {
           "
           type="button"
           data-testid="btn-trigger-reminder-now"
+          :disabled="store.isSwitchingMode.value"
           class="flex items-center justify-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
           @click="store.triggerReminderNowForDemo()"
         >
@@ -342,7 +369,7 @@ const handleEndManually = async () => {
 
       <!-- Demo Mode Flow Hint -->
       <div
-        v-if="store.isDemoMode.value"
+        v-if="!store.isSwitchingMode.value && store.isDemoMode.value"
         class="mt-6 rounded-2xl border border-slate-100 bg-slate-50/90 p-3.5 text-xs leading-relaxed text-slate-600"
       >
         <p class="flex items-center gap-1.5 font-semibold text-slate-800">
@@ -449,7 +476,7 @@ const handleEndManually = async () => {
             <button
               type="button"
               class="shrink-0 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-emerald-700 shadow-2xs ring-1 ring-emerald-200 transition hover:bg-[#2e7d63] hover:text-white"
-              :disabled="store.phase.value !== 'idle'"
+              :disabled="store.isSwitchingMode.value || store.phase.value !== 'idle'"
               @click="store.startQuickExercise(ex)"
             >
               跟练

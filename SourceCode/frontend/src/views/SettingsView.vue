@@ -99,8 +99,9 @@ const handleResetAppearance = () => {
 }
 
 const handleSwitchMode = async (target: 'demo' | 'normal') => {
-  if (store.mode.value === target) return
+  if (store.isSwitchingMode.value || store.mode.value === target) return
   await store.setMode(target)
+  if (store.mode.value !== target) return
   if (store.backendAvailable.value && store.backendDisconnected.value) return
   showToast(
     target === 'demo'
@@ -256,6 +257,7 @@ const formatFeedbackTime = (iso: string) => {
         <button
           type="button"
           data-testid="settings-mode-card-demo"
+          :disabled="store.isSwitchingMode.value"
           class="rounded-2xl border p-4 text-left transition"
           :class="
             store.isDemoMode.value
@@ -284,6 +286,7 @@ const formatFeedbackTime = (iso: string) => {
         <button
           type="button"
           data-testid="settings-mode-card-normal"
+          :disabled="store.isSwitchingMode.value"
           class="rounded-2xl border p-4 text-left transition"
           :class="
             !store.isDemoMode.value

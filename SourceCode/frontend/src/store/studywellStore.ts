@@ -301,6 +301,7 @@ const backendDisconnected = computed(
 )
 const backendErrorMessage = ref<string>('')
 const isHydrating = ref<boolean>(false)
+const isSwitchingMode = ref<boolean>(false)
 
 const authUser = ref<AuthUser | null>(null)
 const isAdmin = computed(() => authUser.value?.role === 'admin')
@@ -349,6 +350,7 @@ let localLockQueue = Promise.resolve()
 let initialized = false
 let bootPromise: Promise<void> | null = null
 let hydrateSeq = 0
+let modeSwitchSeq = 0
 let handlingDisabledAccount = false
 let startingFocusInFlight = false
 let isPageUnloading = false
@@ -584,10 +586,10 @@ async function refreshExercisesFromBackend(): Promise<void> {
   }
 }
 
-async function hydrateFromBackend(): Promise<void> {
-  if (!backendAvailable.value || !backendOnline.value) return
+async function hydrateFromBackend(targetModeOverride?: AppMode): Promise<boolean> {
+  if (!backendAvailable.value || !backendOnline.value) return false
   const mySeq = ++hydrateSeq
-  const targetMode = mode.value
+  const targetMode = targetModeOverride ?? mode.value
   const targetUid = activeUserIdFor(targetMode)
   isHydrating.value = true
 
@@ -604,7 +606,7 @@ async function hydrateFromBackend(): Promise<void> {
         targetMode === 'demo' ? getDemoStateApi(targetUid) : Promise.resolve(null),
       ])
 
-    if (mySeq !== hydrateSeq) return
+    if (mySeq !== hydrateSeq) return false
 
     // Server-backed Demo initialization rule:
     // ONLY auto-reseed when SQLite demo_data_state === 'uninitialized' AND 0 demo records exist.
@@ -628,7 +630,9 @@ async function hydrateFromBackend(): Promise<void> {
         listFeedbacksApi(targetUid, 'demo'),
         getDailyStatsApi(targetUid, 'demo'),
       ])
-      if (mySeq !== hydrateSeq) return
+      if (mySeq !== hydrateSeq) return false
+      mode.value = targetMode
+      writeRaw(ACTIVE_MODE_KEY, targetMode)
       settings.value = s2
       serverExercises.value = exRes
       sessions.value = sess2
@@ -638,9 +642,11 @@ async function hydrateFromBackend(): Promise<void> {
       serverDailyStats7d.value = stats2
       await rebuildIdempotencySets()
       syncIdleClock()
-      return
+      return true
     }
 
+    mode.value = targetMode
+    writeRaw(ACTIVE_MODE_KEY, targetMode)
     settings.value = settingRes
     serverExercises.value = exRes
     sessions.value = sessRes
@@ -650,10 +656,12 @@ async function hydrateFromBackend(): Promise<void> {
     serverDailyStats7d.value = statsRes
     await rebuildIdempotencySets()
     syncIdleClock()
+    return true
   } catch (err) {
     if (mySeq === hydrateSeq) {
       reportBackendFailure(err)
     }
+    return false
   } finally {
     if (mySeq === hydrateSeq) {
       isHydrating.value = false
@@ -1591,6 +1599,7 @@ async function handleSnoozeExpiryIdempotently(
 }
 
 function syncFromWallClock() {
+  if (isSwitchingMode.value) return
   if (phase.value === 'running' && currentSession.value && runTargetEndAtMs !== null) {
     const remaining = Math.max(0, Math.ceil((runTargetEndAtMs - Date.now()) / 1000))
     const planned = runPlannedSeconds || currentSession.value.plannedFocusSeconds
@@ -1751,6 +1760,7 @@ export function useStudyWellStore() {
       }
     })
     window.addEventListener('storage', (e) => {
+      if (isSwitchingMode.value) return
       const currentTimerKey = timerStateKey()
       if (e.key === currentTimerKey) {
         if (!backendAvailable.value) {
@@ -1817,19 +1827,33 @@ export function useStudyWellStore() {
     return mode.value === 'demo' ? exercise.demoDurationSeconds : exercise.durationSeconds
   }
 
-  // Mode switching (strictly isolated namespaces)
+  // Mode switching (strictly isolated namespaces, atomic UI commit with zero mismatched frames)
   const setMode = async (nextMode: AppMode): Promise<void> => {
-    if (mode.value === nextMode) return
+    if (isSwitchingMode.value || mode.value === nextMode) return
+
+    // Immediately stop old mode's tick callback without touching its persisted localStorage timer state
     resetInFlightTimerState()
-    mode.value = nextMode
+
     if (!backendAvailable.value) {
+      mode.value = nextMode
       writeRaw(ACTIVE_MODE_KEY, nextMode)
       loadLocalModeData(nextMode)
       return
     }
-    writeRaw(ACTIVE_MODE_KEY, nextMode)
-    if (backendOnline.value) {
-      await hydrateFromBackend()
+
+    if (!backendOnline.value) {
+      requireBackendOnline()
+      return
+    }
+
+    const mySwitchSeq = ++modeSwitchSeq
+    isSwitchingMode.value = true
+    try {
+      await hydrateFromBackend(nextMode)
+    } finally {
+      if (mySwitchSeq === modeSwitchSeq) {
+        isSwitchingMode.value = false
+      }
     }
   }
 
@@ -1878,7 +1902,7 @@ export function useStudyWellStore() {
 
   // Focus state machine actions
   const startFocus = async (): Promise<boolean> => {
-    if (phase.value !== 'idle' || startingFocusInFlight) return false
+    if (isSwitchingMode.value || phase.value !== 'idle' || startingFocusInFlight) return false
     if (!requireBackendOnline()) return false
     startingFocusInFlight = true
     try {
@@ -1984,7 +2008,7 @@ export function useStudyWellStore() {
   }
 
   const pauseFocus = async (): Promise<boolean> => {
-    if (phase.value !== 'running' || !currentSession.value) return false
+    if (isSwitchingMode.value || phase.value !== 'running' || !currentSession.value) return false
     if (!requireBackendOnline()) return false
     clearTick()
 
@@ -2067,7 +2091,7 @@ export function useStudyWellStore() {
   }
 
   const resumeFocus = async (): Promise<boolean> => {
-    if (phase.value !== 'paused' || !currentSession.value) return false
+    if (isSwitchingMode.value || phase.value !== 'paused' || !currentSession.value) return false
     if (!requireBackendOnline()) return false
     if (settings.value.soundEnabled) {
       unlockReminderAudio()
@@ -2141,6 +2165,7 @@ export function useStudyWellStore() {
   }
 
   const endFocusManually = async (): Promise<StudySession | null> => {
+    if (isSwitchingMode.value) return null
     const active = currentSession.value
     const wasRunningOrPaused =
       active !== null && (phase.value === 'running' || phase.value === 'paused')
@@ -2198,7 +2223,14 @@ export function useStudyWellStore() {
   }
 
   const triggerReminderNowForDemo = async (): Promise<boolean> => {
-    if (phase.value === 'snoozed' || phase.value === 'reminding' || phase.value === 'exercising') return false
+    if (
+      isSwitchingMode.value ||
+      phase.value === 'snoozed' ||
+      phase.value === 'reminding' ||
+      phase.value === 'exercising'
+    ) {
+      return false
+    }
     if (!requireBackendOnline()) return false
 
     clearTick()
@@ -2418,7 +2450,7 @@ export function useStudyWellStore() {
   }
 
   const startQuickExercise = (exercise: ExerciseItem) => {
-    if (phase.value !== 'idle') return
+    if (isSwitchingMode.value || phase.value !== 'idle') return
     clearTick()
     const countdownSec = getExerciseCountdownSeconds(exercise)
     const uid = makeId('quick')
@@ -3147,6 +3179,7 @@ export function useStudyWellStore() {
     backendDisconnected,
     backendErrorMessage,
     isHydrating,
+    isSwitchingMode,
     authUser,
     isAdmin,
     activeUserId,

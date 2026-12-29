@@ -58,8 +58,9 @@ const persistenceModeLabel = computed(() => {
 })
 
 const handleToggleMode = async (target: 'demo' | 'normal') => {
-  if (store.mode.value === target) return
+  if (store.isSwitchingMode.value || store.mode.value === target) return
   await store.setMode(target)
+  if (store.mode.value !== target) return
   if (store.backendAvailable.value && store.backendDisconnected.value) return
   showToast(
     target === 'demo'
@@ -151,17 +152,20 @@ const handleRetryConnection = async () => {
             data-testid="mode-switcher"
             class="flex items-center rounded-xl border p-0.5 text-xs font-medium"
             :class="
-              store.isDemoMode.value
-                ? 'border-amber-200 bg-amber-50/90'
-                : 'border-emerald-200 bg-emerald-50/80'
+              store.isSwitchingMode.value
+                ? 'border-slate-200 bg-slate-100/90'
+                : store.isDemoMode.value
+                  ? 'border-amber-200 bg-amber-50/90'
+                  : 'border-emerald-200 bg-emerald-50/80'
             "
           >
             <button
               type="button"
               data-testid="mode-btn-demo"
+              :disabled="store.isSwitchingMode.value"
               class="flex items-center gap-1 rounded-lg px-2 py-1 whitespace-nowrap transition sm:px-2.5"
               :class="
-                store.isDemoMode.value
+                !store.isSwitchingMode.value && store.isDemoMode.value
                   ? 'bg-amber-500 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               "
@@ -173,9 +177,10 @@ const handleRetryConnection = async () => {
             <button
               type="button"
               data-testid="mode-btn-normal"
+              :disabled="store.isSwitchingMode.value"
               class="rounded-lg px-2 py-1 whitespace-nowrap transition sm:px-2.5"
               :class="
-                !store.isDemoMode.value
+                !store.isSwitchingMode.value && !store.isDemoMode.value
                   ? 'bg-[#2e7d63] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               "
@@ -186,7 +191,7 @@ const handleRetryConnection = async () => {
           </div>
 
           <button
-            v-if="store.isDemoMode.value"
+            v-if="!store.isSwitchingMode.value && store.isDemoMode.value"
             type="button"
             data-testid="topbar-reset-demo"
             title="重置示例数据（不影响正常模式）"
@@ -245,7 +250,16 @@ const handleRetryConnection = async () => {
 
       <!-- Mode & Persistence Indicator Banner -->
       <div
-        v-if="store.isDemoMode.value"
+        v-if="store.isSwitchingMode.value"
+        data-testid="mode-switching-banner"
+        role="status"
+        aria-live="polite"
+        class="border-t border-slate-200 bg-slate-100 px-3 py-1.5 text-center text-[11px] font-medium text-slate-700 sm:text-xs"
+      >
+        <span>正在切换模式… 正在同步设置与计时状态</span>
+      </div>
+      <div
+        v-else-if="store.isDemoMode.value"
         data-testid="demo-mode-banner"
         class="border-t border-amber-200/70 bg-amber-50/90 px-3 py-1.5 text-center text-[11px] font-medium text-amber-900 sm:text-xs"
       >
