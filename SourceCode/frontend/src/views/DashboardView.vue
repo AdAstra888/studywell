@@ -11,6 +11,8 @@ import {
   SkipForward,
   Clock3,
   BarChart3,
+  AlertTriangle,
+  X,
 } from 'lucide-vue-next'
 import {
   REMINDER_ACTION_LABELS,
@@ -33,6 +35,39 @@ const { showToast } = useToast()
 const activeListTab = ref<'activities' | 'sessions' | 'reminders'>('activities')
 const editorOpen = ref(false)
 const editingRecord = ref<ActivityRecord | null>(null)
+const confirmActionType = ref<'clear' | 'reset' | null>(null)
+const confirmSubmitting = ref(false)
+
+const confirmModalMeta = computed(() => {
+  if (confirmActionType.value === 'clear') {
+    if (store.isDemoMode.value) {
+      return {
+        title: '确认清空示例数据？',
+        description:
+          '将清空当前演示模式下的专注会话、提醒日志、微运动记录与反馈，刷新页面也会保持空白；正常模式记录与内置动作库不受影响。',
+        confirmLabel: '确认清空',
+        tone: 'danger' as const,
+      }
+    }
+    return {
+      title: '确认清空正常记录？',
+      description:
+        '将清空当前账号在正常模式下的专注会话、提醒日志、微运动记录与反馈；演示示例数据与内置动作库不受影响。',
+      confirmLabel: '确认清空',
+      tone: 'danger' as const,
+    }
+  }
+  if (confirmActionType.value === 'reset') {
+    return {
+      title: '确认重置示例数据？',
+      description:
+        '将恢复演示模式的近 7 日默认示例数据（达标率 66.7% 基准），你的正常模式个人记录不受影响。',
+      confirmLabel: '确认重置',
+      tone: 'warning' as const,
+    }
+  }
+  return null
+})
 
 const hasTrendData = computed(() => store.overallSummary.value.hasAny7dData)
 const hasCompletedDistribution = computed(() => store.categoryDistribution.value.length > 0)
@@ -179,22 +214,45 @@ const handleDeleteReminder = async (id: string) => {
   }
 }
 
-const handleClearCurrent = async () => {
-  const ok = await store.clearModeDataOnly(store.mode.value)
-  if (ok) {
-    showToast(
-      store.isDemoMode.value
-        ? '已清空演示示例数据（刷新后仍保持空态，正常模式不受影响）'
-        : '已清空正常模式记录（演示模式示例数据不受影响）',
-      'info'
-    )
-  }
+const openConfirmModal = (action: 'clear' | 'reset') => {
+  if (confirmSubmitting.value) return
+  confirmActionType.value = action
 }
 
-const handleResetDemo = async () => {
-  const ok = await store.resetDemoDataOnly()
-  if (ok) {
-    showToast('已重置演示示例数据（恢复 10 条会话 / 11 条提醒 / 6 条活动，达标率 66.7%）', 'success')
+const closeConfirmModal = () => {
+  if (confirmSubmitting.value) return
+  confirmActionType.value = null
+}
+
+const handleConfirmAction = async () => {
+  if (confirmSubmitting.value || !confirmActionType.value) return
+  const action = confirmActionType.value
+  confirmSubmitting.value = true
+  try {
+    if (action === 'clear') {
+      const wasDemo = store.isDemoMode.value
+      const ok = await store.clearModeDataOnly(store.mode.value)
+      if (ok) {
+        confirmActionType.value = null
+        showToast(
+          wasDemo
+            ? '已清空演示示例数据（刷新后仍保持空态，正常模式不受影响）'
+            : '已清空正常模式记录（演示模式示例数据不受影响）',
+          'info'
+        )
+      }
+    } else if (action === 'reset') {
+      const ok = await store.resetDemoDataOnly()
+      if (ok) {
+        confirmActionType.value = null
+        showToast(
+          '已重置演示示例数据（恢复 10 条会话 / 11 条提醒 / 6 条活动，达标率 66.7%）',
+          'success'
+        )
+      }
+    }
+  } finally {
+    confirmSubmitting.value = false
   }
 }
 
@@ -237,8 +295,8 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         <button
           type="button"
           data-testid="btn-clear-current-records"
-          class="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-          @click="handleClearCurrent"
+          class="flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          @click="openConfirmModal('clear')"
         >
           <Eraser class="h-3.5 w-3.5" />
           {{ store.isDemoMode.value ? '清空示例数据' : '清空正常记录' }}
@@ -247,8 +305,8 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
           v-if="store.isDemoMode.value"
           type="button"
           data-testid="btn-dashboard-reset-demo"
-          class="flex items-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
-          @click="handleResetDemo"
+          class="flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+          @click="openConfirmModal('reset')"
         >
           <RotateCcw class="h-3.5 w-3.5" />
           重置示例数据
@@ -461,8 +519,8 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
             <button
               v-if="store.isDemoMode.value"
               type="button"
-              class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-              @click="handleResetDemo"
+              class="min-h-[44px] rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              @click="openConfirmModal('reset')"
             >
               重置示例数据
             </button>
@@ -587,5 +645,79 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
       @close="editorOpen = false"
       @saved="(msg) => showToast(msg, 'success')"
     />
+
+    <!-- Two-Step Confirmation Modal for Clear / Reset -->
+    <Transition name="fade-slide">
+      <div
+        v-if="confirmModalMeta"
+        data-testid="dashboard-confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="'dashboard-confirm-title'"
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-3 backdrop-blur-xs sm:items-center sm:p-4"
+        @click.self="closeConfirmModal"
+      >
+        <div
+          class="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <div
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+                :class="
+                  confirmModalMeta.tone === 'danger'
+                    ? 'bg-rose-50 text-rose-600'
+                    : 'bg-amber-50 text-amber-700'
+                "
+              >
+                <AlertTriangle class="h-5 w-5" />
+              </div>
+              <h3 id="dashboard-confirm-title" class="text-base font-bold text-slate-900">
+                {{ confirmModalMeta.title }}
+              </h3>
+            </div>
+            <button
+              type="button"
+              :disabled="confirmSubmitting"
+              aria-label="关闭确认弹窗"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+              @click="closeConfirmModal"
+            >
+              <X class="h-5 w-5" />
+            </button>
+          </div>
+
+          <p class="mt-3 text-sm leading-relaxed text-slate-600">
+            {{ confirmModalMeta.description }}
+          </p>
+
+          <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              data-testid="confirm-modal-cancel"
+              :disabled="confirmSubmitting"
+              class="min-h-[44px] min-w-[88px] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              @click="closeConfirmModal"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              data-testid="confirm-modal-confirm"
+              :disabled="confirmSubmitting"
+              class="min-h-[44px] min-w-[104px] rounded-2xl px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60"
+              :class="
+                confirmModalMeta.tone === 'danger'
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-[#2e7d63] hover:bg-emerald-800'
+              "
+              @click="handleConfirmAction"
+            >
+              {{ confirmSubmitting ? '处理中...' : confirmModalMeta.confirmLabel }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>

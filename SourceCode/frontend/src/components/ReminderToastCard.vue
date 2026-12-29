@@ -1,14 +1,35 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Sparkles, Clock3, SkipForward, PlayCircle } from 'lucide-vue-next'
-import { useStudyWellStore } from '@/store/studywellStore'
+import { computed, ref, watch } from 'vue'
+import { Sparkles, Clock3, SkipForward, PlayCircle, RefreshCw } from 'lucide-vue-next'
+import { CATEGORY_STYLE_META, useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
 
 const store = useStudyWellStore()
 const { showToast } = useToast()
 
-const recommendedExercise = computed(() => {
-  const id = store.activeReminder.value?.recommendedExerciseId
+const selectedExerciseId = ref<string>('')
+const isSubmitting = ref(false)
+
+watch(
+  () => [
+    store.activeReminder.value?.sessionId,
+    store.activeReminder.value?.roundNo,
+    store.activeReminder.value?.attemptNo,
+    store.activeReminder.value?.recommendedExerciseId,
+  ],
+  ([, , , recId]) => {
+    isSubmitting.value = false
+    if (recId && typeof recId === 'string') {
+      selectedExerciseId.value = recId
+    } else if (store.exercises.value[0]) {
+      selectedExerciseId.value = store.exercises.value[0].id
+    }
+  },
+  { immediate: true }
+)
+
+const selectedExercise = computed(() => {
+  const id = selectedExerciseId.value || store.activeReminder.value?.recommendedExerciseId
   return (id ? store.findExerciseById(id) : undefined) ?? store.exercises.value[0] ?? null
 })
 
@@ -18,26 +39,62 @@ const snoozeLabel = computed(() =>
     : `延后 ${store.settings.value.normalSnoozeMinutes} 分钟`
 )
 
+const handleSelectExerciseChange = (event: Event) => {
+  const nextId = (event.target as HTMLSelectElement).value
+  if (!nextId) return
+  selectedExerciseId.value = nextId
+  store.selectReminderExercise(nextId)
+}
+
+const handleCycleExercise = () => {
+  const list = store.exercises.value
+  if (list.length <= 1) return
+  const currentId = selectedExercise.value?.id
+  const idx = list.findIndex((item) => item.id === currentId)
+  const next = list[(idx + 1) % list.length]
+  if (!next) return
+  selectedExerciseId.value = next.id
+  store.selectReminderExercise(next.id)
+}
+
 const handleStartExercise = async () => {
-  await store.acceptReminderAndStartExercise(recommendedExercise.value?.id)
+  if (isSubmitting.value) return
+  isSubmitting.value = true
+  try {
+    await store.acceptReminderAndStartExercise(selectedExercise.value?.id)
+  } finally {
+    isSubmitting.value = false
+  }
 }
 
 const handleSnooze = async () => {
-  const ok = await store.snoozeReminder()
-  if (ok) {
-    showToast(
-      store.isDemoMode.value
-        ? `已柔和延后：演示模式下 ${store.settings.value.demoSnoozeSeconds} 秒后再次提醒（延后不计入达标率分母）`
-        : `已柔和延后 ${store.settings.value.normalSnoozeMinutes} 分钟，届时将再次提醒`,
-      'info'
-    )
+  if (isSubmitting.value) return
+  isSubmitting.value = true
+  try {
+    const ok = await store.snoozeReminder()
+    if (ok) {
+      showToast(
+        store.isDemoMode.value
+          ? `已柔和延后：演示模式下 ${store.settings.value.demoSnoozeSeconds} 秒后再次提醒（延后不计入达标率分母）`
+          : `已柔和延后 ${store.settings.value.normalSnoozeMinutes} 分钟，届时将再次提醒`,
+        'info'
+      )
+    }
+  } finally {
+    isSubmitting.value = false
   }
 }
 
 const handleSkip = async () => {
-  const recorded = await store.skipReminder()
-  if (recorded) {
-    showToast('已跳过本次提醒（不生成完成记录，仅计入跳过次数与达标率分母）', 'warning')
+  if (isSubmitting.value) return
+  isSubmitting.value = true
+  try {
+    const recorded = await store.skipReminder()
+    if (recorded) {
+      showToast('已跳过本次提醒（不生成完成记录，仅计入跳过次数与达标率分母）', 'warning')
+    }
+  } finally {
+    isSubmitting.value = false
   }
 }
 </script>
@@ -49,7 +106,7 @@ const handleSkip = async () => {
       data-testid="gentle-reminder-card"
       role="status"
       aria-live="polite"
-      class="fixed right-3 bottom-20 left-3 z-40 rounded-3xl border border-emerald-200/90 bg-white/95 p-4 shadow-2xl shadow-emerald-950/10 backdrop-blur-md sm:right-6 sm:bottom-6 sm:left-auto sm:w-[410px] sm:p-5"
+      class="fixed right-3 bottom-20 left-3 z-40 rounded-3xl border border-emerald-200/90 bg-white/95 p-4 shadow-2xl shadow-emerald-950/10 backdrop-blur-md sm:right-6 sm:bottom-6 sm:left-auto sm:w-[420px] sm:p-5"
     >
       <div class="flex items-start gap-3">
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
@@ -76,30 +133,59 @@ const handleSkip = async () => {
       </div>
 
       <div
-        v-if="recommendedExercise"
+        v-if="selectedExercise"
         class="mt-3 rounded-2xl border border-slate-100 bg-slate-50/90 px-3.5 py-2.5"
       >
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-800">
-            推荐动作：{{ recommendedExercise.title }}
+          <span
+            data-testid="reminder-selected-exercise-title"
+            class="min-w-0 truncate text-xs font-semibold text-slate-800"
+          >
+            推荐动作：{{ selectedExercise.title }}
           </span>
           <span class="shrink-0 text-[11px] font-medium text-emerald-700">
             <template v-if="store.isDemoMode.value">
-              演示 {{ recommendedExercise.demoDurationSeconds }} 秒（原 {{ recommendedExercise.durationSeconds }} 秒）
+              演示 {{ selectedExercise.demoDurationSeconds }} 秒（原 {{ selectedExercise.durationSeconds }} 秒）
             </template>
             <template v-else>
-              约 {{ recommendedExercise.durationSeconds }} 秒
+              约 {{ selectedExercise.durationSeconds }} 秒
             </template>
           </span>
         </div>
-        <p class="mt-1 text-xs text-slate-500">{{ recommendedExercise.sceneTip }}</p>
+        <p class="mt-1 text-xs text-slate-500">{{ selectedExercise.sceneTip }}</p>
+
+        <!-- Switch micro-exercise before accepting -->
+        <div v-if="store.exercises.value.length > 1" class="mt-2.5 flex items-center gap-2">
+          <label class="sr-only" for="reminder-exercise-select">切换本次微运动动作</label>
+          <select
+            id="reminder-exercise-select"
+            data-testid="reminder-exercise-select"
+            :value="selectedExercise.id"
+            class="min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 outline-none focus:border-emerald-500"
+            @change="handleSelectExerciseChange"
+          >
+            <option v-for="ex in store.exercises.value" :key="ex.id" :value="ex.id">
+              {{ ex.title }}（{{ CATEGORY_STYLE_META[ex.category].label }}）
+            </option>
+          </select>
+          <button
+            type="button"
+            data-testid="reminder-switch-exercise"
+            class="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold whitespace-nowrap text-emerald-700 transition hover:bg-emerald-50"
+            @click="handleCycleExercise"
+          >
+            <RefreshCw class="h-3.5 w-3.5 shrink-0" />
+            <span>换一个</span>
+          </button>
+        </div>
       </div>
 
       <div class="mt-3.5 flex flex-col gap-2">
         <button
           type="button"
           data-testid="reminder-start-exercise"
-          class="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 active:scale-[0.99]"
+          :disabled="isSubmitting"
+          class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 active:scale-[0.99]"
           @click="handleStartExercise"
         >
           <PlayCircle class="h-4 w-4" />
@@ -109,7 +195,8 @@ const handleSkip = async () => {
           <button
             type="button"
             data-testid="reminder-snooze"
-            class="flex items-center justify-center gap-1 rounded-2xl border border-amber-200 bg-amber-50 px-2 py-2.5 text-xs font-semibold whitespace-nowrap text-amber-800 transition hover:bg-amber-100"
+            :disabled="isSubmitting"
+            class="flex min-h-[44px] items-center justify-center gap-1 rounded-2xl border border-amber-200 bg-amber-50 px-2 py-2.5 text-xs font-semibold whitespace-nowrap text-amber-800 transition hover:bg-amber-100"
             @click="handleSnooze"
           >
             <Clock3 class="h-3.5 w-3.5 shrink-0" />
@@ -118,7 +205,8 @@ const handleSkip = async () => {
           <button
             type="button"
             data-testid="reminder-skip"
-            class="flex items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white px-2 py-2.5 text-xs font-medium whitespace-nowrap text-slate-600 transition hover:bg-slate-50"
+            :disabled="isSubmitting"
+            class="flex min-h-[44px] items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white px-2 py-2.5 text-xs font-medium whitespace-nowrap text-slate-600 transition hover:bg-slate-50"
             @click="handleSkip"
           >
             <SkipForward class="h-3.5 w-3.5 shrink-0" />
