@@ -128,6 +128,33 @@ export const CATEGORY_STYLE_META: Record<
 const ACTIVE_MODE_KEY = 'studywell_active_mode_v1'
 const LOCAL_EXERCISE_PREVIEW_KEY = 'studywell_local_exercise_preview_v1'
 const DISABLED_ACCOUNT_TOAST = '当前账号已被管理员禁用，已退出登录'
+const ORIGINAL_PAGE_TITLE =
+  (typeof document !== 'undefined' && document.title) ||
+  'StudyWell（学憩）— 大学生自习健康管理系统'
+const ALERT_PAGE_TITLE = '【该休息啦】StudyWell（学憩）'
+
+type PersistedTimerPhase = 'running' | 'paused' | 'reminding' | 'snoozed'
+
+interface PersistedTimerState {
+  version: 1
+  mode: AppMode
+  userId: string
+  phase: PersistedTimerPhase
+  sessionId: string
+  session: StudySession
+  plannedSeconds: number
+  elapsedBeforeRunSeconds: number
+  startedRunAtMs: number | null
+  targetEndAtMs: number | null
+  remainingSecondsWhenPaused: number | null
+  activeReminder: ActiveReminderState | null
+  updatedAtMs: number
+}
+
+interface ReminderClaimRecord {
+  claimedAt: number
+  triggeredAt: string
+}
 
 interface LocalExercisePreviewOverlay {
   custom: ExerciseItem[]
@@ -214,6 +241,14 @@ function writeRaw(key: string, value: string): void {
   }
 }
 
+function removeRaw(key: string): void {
+  try {
+    window.localStorage.removeItem(key)
+  } catch {
+    // Ignore storage issues
+  }
+}
+
 function writeJson<T>(key: string, value: T): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(value))
@@ -294,14 +329,23 @@ const committedReminderKeys = new Set<string>()
 const committedActivityActionKeys = new Set<string>()
 const inFlightActivityKeys = new Set<string>()
 const inFlightReminderKeys = new Set<string>()
+const inFlightClaimKeys = new Set<string>()
 
 let tickId: number | null = null
 const booting = ref(true)
 let settingsQueue = Promise.resolve()
+let localLockQueue = Promise.resolve()
 let initialized = false
 let bootPromise: Promise<void> | null = null
 let hydrateSeq = 0
 let handlingDisabledAccount = false
+
+// Wall-clock timing metadata (kept in sync with localStorage persisted timer state)
+let runTargetEndAtMs: number | null = null
+let runPlannedSeconds = 0
+let snoozeTargetEndAtMs: number | null = null
+let exerciseLastTickMs = 0
+let titleAlertActive = false
 
 function activeUserIdFor(targetMode: AppMode): string {
   if (authUser.value) return authUser.value.id
@@ -321,11 +365,16 @@ function clearTick() {
 
 function resetInFlightTimerState() {
   clearTick()
+  runTargetEndAtMs = null
+  runPlannedSeconds = 0
+  snoozeTargetEndAtMs = null
+  exerciseLastTickMs = 0
   phase.value = 'idle'
   currentSession.value = null
   activeReminder.value = null
   activeExerciseSession.value = null
   snoozeRemainingSeconds.value = 0
+  restorePageTitle()
 }
 
 function isDisabledAccountError(err: unknown): boolean {
@@ -359,6 +408,7 @@ async function handleDisabledAccountOnce(): Promise<void> {
   if (handlingDisabledAccount) return
   handlingDisabledAccount = true
   try {
+    clearPersistedTimerState(mode.value, currentActiveUserId())
     resetInFlightTimerState()
     authUser.value = null
     hydrateSeq++ // invalidate any in-flight hydrations from the disabled account
@@ -444,8 +494,7 @@ function loadLocalModeData(targetMode: AppMode) {
   syncIdleClock()
 }
 
-function rebuildIdempotencySets() {
-  restorePreferences()
+function rebuildIdempotencySets(): Promise<void> {
   committedReminderKeys.clear()
   committedActivityActionKeys.clear()
   for (const r of reminders.value) {
@@ -454,6 +503,7 @@ function rebuildIdempotencySets() {
   for (const a of activities.value) {
     if (a.reminderId) committedActivityActionKeys.add(`rem:${a.reminderId}`)
   }
+  return restorePreferences()
 }
 
 function persistLocalSettings() {
@@ -542,6 +592,8 @@ async function hydrateFromBackend(): Promise<void> {
     ) {
       await resetUserDataApi(targetUid, 'demo', 'reseed')
       forgetDelay('demo')
+      clearPersistedTimerState('demo', targetUid)
+      clearReminderClaims('demo', targetUid)
       const [s2, sess2, rem2, act2, fb2, stats2] = await Promise.all([
         getUserSetting(targetUid),
         listSessions(targetUid, 'demo'),
@@ -558,7 +610,7 @@ async function hydrateFromBackend(): Promise<void> {
       activities.value = act2
       feedbacks.value = fb2
       serverDailyStats7d.value = stats2
-      rebuildIdempotencySets()
+      await rebuildIdempotencySets()
       syncIdleClock()
       return
     }
@@ -570,7 +622,7 @@ async function hydrateFromBackend(): Promise<void> {
     activities.value = actRes
     feedbacks.value = fbRes
     serverDailyStats7d.value = statsRes
-    rebuildIdempotencySets()
+    await rebuildIdempotencySets()
     syncIdleClock()
   } catch (err) {
     if (mySeq === hydrateSeq) {
@@ -692,17 +744,140 @@ function pickRecommendedExercise(): ExerciseItem {
 
 const notificationEnabled = ref(false)
 const permission = ref<NotificationPermission | 'unsupported'>('unsupported')
-const pageTitle = document.title
-let deadline = 0
-let stored = false
 
 function preferenceKey(kind: string, target = mode.value) {
   return ['studywell', runtimeEntry.value, target, activeUserIdFor(target), kind].join(':')
 }
 
+function timerStateKey(
+  targetMode: AppMode = mode.value,
+  targetUserId: string = activeUserIdFor(targetMode)
+): string {
+  return `studywell_timer_state_v1:${targetMode}:${targetUserId}`
+}
+
+function reminderClaimsKey(
+  targetMode: AppMode = mode.value,
+  targetUserId: string = activeUserIdFor(targetMode)
+): string {
+  return `studywell_reminder_claims_v1:${targetMode}:${targetUserId}`
+}
+
+function readPersistedTimerState(
+  targetMode: AppMode = mode.value,
+  targetUserId: string = activeUserIdFor(targetMode)
+): PersistedTimerState | null {
+  const data = readJsonStrict<PersistedTimerState | null>(
+    timerStateKey(targetMode, targetUserId),
+    null
+  )
+  if (
+    !data ||
+    data.version !== 1 ||
+    data.mode !== targetMode ||
+    data.userId !== targetUserId ||
+    !data.sessionId ||
+    !data.session
+  ) {
+    return null
+  }
+  return data
+}
+
+function writePersistedTimerState(state: PersistedTimerState): boolean {
+  const key = timerStateKey(state.mode, state.userId)
+  const serialized = JSON.stringify(state)
+  writeRaw(key, serialized)
+  return readRaw(key) === serialized
+}
+
+function clearPersistedTimerState(
+  targetMode: AppMode = mode.value,
+  targetUserId: string = activeUserIdFor(targetMode)
+): void {
+  removeRaw(timerStateKey(targetMode, targetUserId))
+}
+
+function readReminderClaims(
+  targetMode: AppMode = mode.value,
+  targetUserId: string = activeUserIdFor(targetMode)
+): Record<string, ReminderClaimRecord> {
+  return readJsonStrict<Record<string, ReminderClaimRecord>>(
+    reminderClaimsKey(targetMode, targetUserId),
+    {}
+  )
+}
+
+function hasReminderClaim(
+  claimKey: string,
+  targetMode: AppMode = mode.value,
+  targetUserId: string = activeUserIdFor(targetMode)
+): boolean {
+  const claims = readReminderClaims(targetMode, targetUserId)
+  return Boolean(claims[claimKey])
+}
+
+function writeReminderClaim(
+  claimKey: string,
+  record: ReminderClaimRecord,
+  targetMode: AppMode = mode.value,
+  targetUserId: string = activeUserIdFor(targetMode)
+): void {
+  const claims = readReminderClaims(targetMode, targetUserId)
+  claims[claimKey] = record
+  const entries = Object.entries(claims)
+  if (entries.length > 80) {
+    entries.sort((a, b) => b[1].claimedAt - a[1].claimedAt)
+    const trimmed = Object.fromEntries(entries.slice(0, 60))
+    writeJson(reminderClaimsKey(targetMode, targetUserId), trimmed)
+  } else {
+    writeJson(reminderClaimsKey(targetMode, targetUserId), claims)
+  }
+}
+
+function clearReminderClaims(
+  targetMode: AppMode = mode.value,
+  targetUserId: string = activeUserIdFor(targetMode)
+): void {
+  removeRaw(reminderClaimsKey(targetMode, targetUserId))
+}
+
+function withCrossTabLock<T>(lockName: string, fn: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+    return navigator.locks.request(lockName, () => fn()).catch(() => fn())
+  }
+  const run = localLockQueue.then(() => fn())
+  localLockQueue = run.then(
+    () => {},
+    () => {}
+  )
+  return run
+}
+
+function isPageBlurredOrHidden(): boolean {
+  if (typeof document === 'undefined') return false
+  return document.visibilityState === 'hidden' || !document.hasFocus()
+}
+
+function setAlertPageTitle(): void {
+  if (typeof document === 'undefined') return
+  titleAlertActive = true
+  document.title = ALERT_PAGE_TITLE
+}
+
+function restorePageTitle(): void {
+  if (typeof document === 'undefined') return
+  if (titleAlertActive || document.title === ALERT_PAGE_TITLE) {
+    titleAlertActive = false
+    document.title = ORIGINAL_PAGE_TITLE
+  }
+}
+
 function checkPermission() {
-  permission.value = window.isSecureContext && 'Notification' in window
-    ? Notification.permission : 'unsupported'
+  permission.value =
+    typeof window !== 'undefined' && window.isSecureContext && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported'
 }
 
 async function toggleNotifications() {
@@ -710,8 +885,11 @@ async function toggleNotifications() {
   checkPermission()
   const enable = !notificationEnabled.value || permission.value !== 'granted'
   if (enable && permission.value === 'default') {
-    try { permission.value = await Notification.requestPermission() }
-    catch { permission.value = 'unsupported' }
+    try {
+      permission.value = await Notification.requestPermission()
+    } catch {
+      permission.value = 'unsupported'
+    }
   }
   if (key !== preferenceKey('notification')) return
   notificationEnabled.value = enable && permission.value === 'granted'
@@ -719,97 +897,287 @@ async function toggleNotifications() {
 }
 
 function forgetDelay(target = mode.value) {
-  writeRaw(preferenceKey('delay', target), 'null')
+  removeRaw(preferenceKey('delay', target))
 }
 
 function cancelSnooze() {
   if (phase.value !== 'snoozed') return
   forgetDelay()
+  clearPersistedTimerState(mode.value, currentActiveUserId())
   resetInFlightTimerState()
   syncIdleClock()
 }
 
-function updateDelay() {
-  const prev = activeReminder.value
-  if (phase.value !== 'snoozed' || !prev) return
-  if (stored && readJsonStrict<{ deadline: number } | null>(preferenceKey('delay'), null)?.deadline !== deadline) {
-    resetInFlightTimerState()
-    syncIdleClock()
-    return
-  }
-  snoozeRemainingSeconds.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
-  if (!snoozeRemainingSeconds.value) {
-    // Serialize consumption across open tabs where Web Locks are available.
-    const key = preferenceKey('delay')
-    const consume = () => {
-      if (prev !== activeReminder.value || phase.value !== 'snoozed') return
-      if (stored && readJsonStrict<{ deadline: number } | null>(key, null)?.deadline !== deadline) {
-        resetInFlightTimerState()
-        syncIdleClock()
-        return
-      }
-      forgetDelay()
-      triggerReminderForSession(prev.sessionId, prev.roundNo, prev.attemptNo + 1)
-    }
-    if (navigator.locks && stored) void navigator.locks.request(key, consume).catch(consume)
-    else consume()
-  }
-}
-
-function restorePreferences() {
-  checkPermission()
-  notificationEnabled.value = readRaw(preferenceKey('notification')) === 'true' && permission.value === 'granted'
-  if (phase.value !== 'idle') return
-  const pending = readJsonStrict<{ deadline: number, reminder: ActiveReminderState } | null>(preferenceKey('delay'), null)
-  if (!pending?.reminder || !Number.isSafeInteger(pending.deadline)) return
-  const rem = pending.reminder
-  if (!sessions.value.some(s => s.id === rem.sessionId) ||
-      !reminders.value.some(r => r.sessionId === rem.sessionId && r.roundNo === rem.roundNo &&
-        r.attemptNo === rem.attemptNo && r.action === 'snooze')) {
-    forgetDelay()
-    return
-  }
-  stored = true
-  deadline = pending.deadline
-  activeReminder.value = rem
-  phase.value = 'snoozed'
-  startTickLoop()
-  updateDelay()
-}
-
-function triggerReminderForSession(sessionId: string, roundNo: number, attemptNo: number) {
-  clearTick()
+function fireReminderSideEffectsOnce(remState: ActiveReminderState) {
   if (settings.value.soundEnabled) {
     playReminderChime()
   }
-  if (document.hidden) document.title = '休息时间到了 · ' + pageTitle
+  const unfocusedOrHidden = isPageBlurredOrHidden()
+  if (unfocusedOrHidden) {
+    setAlertPageTitle()
+  }
   checkPermission()
-  if (notificationEnabled.value && permission.value === 'granted') {
+  if (notificationEnabled.value && permission.value === 'granted' && unfocusedOrHidden) {
     try {
-      const notice = new Notification('学憩 · 休息时间到了', { silent: true, tag: preferenceKey('break') })
-      notice.onclick = () => { window.focus(); notice.close() }
+      const notice = new Notification('学憩 · 该休息啦', {
+        body: remState.reasonText,
+        silent: true,
+        tag: `studywell-reminder-${remState.sessionId}-${remState.roundNo}-${remState.attemptNo}`,
+      })
+      notice.onclick = () => {
+        window.focus()
+        restorePageTitle()
+        notice.close()
+      }
     } catch {
       useToast().showToast('浏览器无法显示系统通知，请检查站点权限或使用页面弹窗', 'warning')
     }
   }
-  if (!settings.value.reminderEnabled) {
-    resetInFlightTimerState()
-    syncIdleClock()
-    return
-  }
-  const rec = pickRecommendedExercise()
-  activeReminder.value = {
+}
+
+function buildReminderState(
+  sessionId: string,
+  roundNo: number,
+  attemptNo: number,
+  triggeredAt: string,
+  recommendedExerciseId?: string
+): ActiveReminderState {
+  const chosen =
+    (recommendedExerciseId ? findExerciseById(recommendedExerciseId) : undefined) ??
+    pickRecommendedExercise()
+  return {
     sessionId,
     roundNo,
     attemptNo,
-    triggeredAt: new Date().toISOString(),
-    recommendedExerciseId: rec.id,
+    triggeredAt,
+    recommendedExerciseId: chosen.id,
     reasonText:
       attemptNo > 1
         ? `延后提醒已到点（本轮第 ${attemptNo} 次柔和提醒），起身活动保护视力与肩颈吧`
         : '本轮专注已达成，给自己一小段微运动放松一下吧',
   }
-  phase.value = 'reminding'
+}
+
+function isReminderAlreadyResponded(
+  sessionId: string,
+  roundNo: number,
+  attemptNo: number
+): boolean {
+  const key = `${sessionId}:${roundNo}:${attemptNo}`
+  if (committedReminderKeys.has(key)) return true
+  return reminders.value.some(
+    (r) => r.sessionId === sessionId && r.roundNo === roundNo && r.attemptNo === attemptNo
+  )
+}
+
+function persistRemindingState(
+  scopeMode: AppMode,
+  scopeUserId: string,
+  session: StudySession,
+  remState: ActiveReminderState
+) {
+  writePersistedTimerState({
+    version: 1,
+    mode: scopeMode,
+    userId: scopeUserId,
+    phase: 'reminding',
+    sessionId: session.id,
+    session,
+    plannedSeconds: session.plannedFocusSeconds,
+    elapsedBeforeRunSeconds: session.elapsedFocusSeconds,
+    startedRunAtMs: null,
+    targetEndAtMs: null,
+    remainingSecondsWhenPaused: null,
+    activeReminder: remState,
+    updatedAtMs: Date.now(),
+  })
+}
+
+function applySilentPersistedState(saved: PersistedTimerState | null): Promise<void> {
+  if (!saved) {
+    if (phase.value !== 'exercising') {
+      resetInFlightTimerState()
+      syncIdleClock()
+    }
+    return Promise.resolve()
+  }
+
+  if (saved.phase === 'running' && saved.targetEndAtMs !== null) {
+    const remaining = Math.max(0, Math.ceil((saved.targetEndAtMs - Date.now()) / 1000))
+    const elapsed = Math.min(saved.plannedSeconds, Math.max(0, saved.plannedSeconds - remaining))
+    runTargetEndAtMs = saved.targetEndAtMs
+    runPlannedSeconds = saved.plannedSeconds
+    snoozeTargetEndAtMs = null
+    currentSession.value = {
+      ...saved.session,
+      status: 'running',
+      elapsedFocusSeconds: elapsed,
+    }
+    activeReminder.value = null
+    focusRemainingSeconds.value = remaining
+    if (remaining <= 0) {
+      clearTick()
+      return completeFocusSessionIdempotently(
+        currentSession.value,
+        saved.plannedSeconds,
+        saved.mode,
+        saved.userId
+      )
+    }
+    phase.value = 'running'
+    startTickLoop()
+    return Promise.resolve()
+  }
+
+  if (saved.phase === 'paused') {
+    clearTick()
+    runTargetEndAtMs = null
+    snoozeTargetEndAtMs = null
+    runPlannedSeconds = saved.plannedSeconds
+    const remaining = Math.max(
+      1,
+      saved.remainingSecondsWhenPaused ??
+        Math.max(1, saved.plannedSeconds - saved.elapsedBeforeRunSeconds)
+    )
+    const elapsed = Math.min(saved.plannedSeconds, Math.max(0, saved.plannedSeconds - remaining))
+    currentSession.value = {
+      ...saved.session,
+      status: 'paused',
+      elapsedFocusSeconds: elapsed,
+    }
+    activeReminder.value = null
+    focusRemainingSeconds.value = remaining
+    phase.value = 'paused'
+    return Promise.resolve()
+  }
+
+  if (saved.phase === 'snoozed' && saved.activeReminder && saved.targetEndAtMs !== null) {
+    if (
+      isReminderAlreadyResponded(
+        saved.activeReminder.sessionId,
+        saved.activeReminder.roundNo,
+        saved.activeReminder.attemptNo + 1
+      )
+    ) {
+      clearPersistedTimerState(saved.mode, saved.userId)
+      resetInFlightTimerState()
+      syncIdleClock()
+      return Promise.resolve()
+    }
+    runTargetEndAtMs = null
+    snoozeTargetEndAtMs = saved.targetEndAtMs
+    currentSession.value = saved.session
+    activeReminder.value = saved.activeReminder
+    const remaining = Math.max(0, Math.ceil((saved.targetEndAtMs - Date.now()) / 1000))
+    snoozeRemainingSeconds.value = remaining
+    phase.value = 'snoozed'
+    if (remaining <= 0) {
+      clearTick()
+      return handleSnoozeExpiryIdempotently(
+        saved.activeReminder,
+        saved.session,
+        saved.mode,
+        saved.userId
+      )
+    }
+    startTickLoop()
+    return Promise.resolve()
+  }
+
+  if (saved.phase === 'reminding' && saved.activeReminder) {
+    if (
+      isReminderAlreadyResponded(
+        saved.activeReminder.sessionId,
+        saved.activeReminder.roundNo,
+        saved.activeReminder.attemptNo
+      ) ||
+      !settings.value.reminderEnabled
+    ) {
+      clearPersistedTimerState(saved.mode, saved.userId)
+      resetInFlightTimerState()
+      syncIdleClock()
+      return Promise.resolve()
+    }
+    clearTick()
+    runTargetEndAtMs = null
+    snoozeTargetEndAtMs = null
+    currentSession.value = saved.session
+    activeReminder.value = saved.activeReminder
+    focusRemainingSeconds.value = 0
+    phase.value = 'reminding'
+    return Promise.resolve()
+  }
+
+  clearPersistedTimerState(saved.mode, saved.userId)
+  resetInFlightTimerState()
+  syncIdleClock()
+  return Promise.resolve()
+}
+
+function restorePreferences(): Promise<void> {
+  checkPermission()
+  notificationEnabled.value =
+    readRaw(preferenceKey('notification')) === 'true' && permission.value === 'granted'
+  if (phase.value !== 'idle') return Promise.resolve()
+
+  const scopeMode = mode.value
+  const scopeUserId = currentActiveUserId()
+  const saved = readPersistedTimerState(scopeMode, scopeUserId)
+  if (!saved) return Promise.resolve()
+
+  // Validate against loaded sessions & reminders
+  const existingSession = sessions.value.find((s) => s.id === saved.sessionId)
+  if (backendAvailable.value && !existingSession) {
+    // Session was cleared or deleted on backend
+    clearPersistedTimerState(scopeMode, scopeUserId)
+    return Promise.resolve()
+  }
+  if (existingSession?.status === 'ended') {
+    clearPersistedTimerState(scopeMode, scopeUserId)
+    return Promise.resolve()
+  }
+
+  if (saved.phase === 'running' && existingSession?.status === 'completed') {
+    // Session already completed (e.g. another tab); check whether reminder is still pending
+    if (isReminderAlreadyResponded(saved.sessionId, 1, 1) || !settings.value.reminderEnabled) {
+      clearPersistedTimerState(scopeMode, scopeUserId)
+      return Promise.resolve()
+    }
+    const claimKey = `${saved.sessionId}:1:1`
+    const existingClaim = readReminderClaims(scopeMode, scopeUserId)[claimKey]
+    const remState = buildReminderState(
+      saved.sessionId,
+      1,
+      1,
+      existingClaim?.triggeredAt ?? existingSession.endedAt ?? new Date().toISOString()
+    )
+    persistRemindingState(scopeMode, scopeUserId, existingSession, remState)
+    currentSession.value = existingSession
+    activeReminder.value = remState
+    focusRemainingSeconds.value = 0
+    phase.value = 'reminding'
+    return Promise.resolve()
+  }
+
+  if (saved.phase === 'snoozed' && saved.activeReminder) {
+    const rem = saved.activeReminder
+    const hasSnoozeLog = reminders.value.some(
+      (r) =>
+        r.sessionId === rem.sessionId &&
+        r.roundNo === rem.roundNo &&
+        r.attemptNo === rem.attemptNo &&
+        r.action === 'snooze'
+    )
+    if (!hasSnoozeLog || (existingSession === undefined && !sessions.value.some((s) => s.id === rem.sessionId))) {
+      clearPersistedTimerState(scopeMode, scopeUserId)
+      return Promise.resolve()
+    }
+  }
+
+  return applySilentPersistedState({
+    ...saved,
+    session: existingSession ?? saved.session,
+  })
 }
 
 function upsertSessionLocal(session: StudySession) {
@@ -822,81 +1190,277 @@ function upsertSessionLocal(session: StudySession) {
   persistLocalSessions()
 }
 
-async function handleNaturalFocusCompletion(active: StudySession): Promise<void> {
-  const nowIso = new Date().toISOString()
-  const finished: StudySession = {
-    ...active,
-    status: 'completed',
-    elapsedFocusSeconds: active.plannedFocusSeconds,
-    endedAt: nowIso,
-    updatedAt: nowIso,
-  }
+async function completeFocusSessionIdempotently(
+  targetSession: StudySession,
+  plannedSeconds: number,
+  scopeMode: AppMode,
+  scopeUserId: string
+): Promise<void> {
+  const claimKey = `${targetSession.id}:1:1`
+  const inflightId = `${scopeMode}:${scopeUserId}:${claimKey}`
+  if (inFlightClaimKeys.has(inflightId)) return
+  inFlightClaimKeys.add(inflightId)
 
-  if (backendAvailable.value) {
-    if (!requireBackendOnline()) {
-      resetInFlightTimerState()
-      syncIdleClock()
-      return
-    }
-    try {
-      const saved = await patchSessionApi(active.id, {
+  try {
+    await withCrossTabLock(`studywell_claim:${inflightId}`, async () => {
+      if (mode.value !== scopeMode || currentActiveUserId() !== scopeUserId) return
+
+      if (isReminderAlreadyResponded(targetSession.id, 1, 1)) {
+        clearPersistedTimerState(scopeMode, scopeUserId)
+        resetInFlightTimerState()
+        syncIdleClock()
+        return
+      }
+
+      if (hasReminderClaim(claimKey, scopeMode, scopeUserId)) {
+        // Already claimed by another tab or earlier boot; sync silently without firing side effects
+        if (!backendAvailable.value) {
+          sessions.value = readJsonStrict<StudySession[]>(keyFor(scopeMode, 'sessions'), sessions.value)
+        } else if (backendOnline.value) {
+          try {
+            sessions.value = await listSessions(scopeUserId, scopeMode)
+          } catch {
+            // ignore transient sync error
+          }
+        }
+        applySilentPersistedState(readPersistedTimerState(scopeMode, scopeUserId))
+        return
+      }
+
+      const nowIso = new Date().toISOString()
+      let finished: StudySession = {
+        ...targetSession,
         status: 'completed',
-        elapsedFocusSeconds: active.plannedFocusSeconds,
+        plannedFocusSeconds: plannedSeconds,
+        elapsedFocusSeconds: plannedSeconds,
         endedAt: nowIso,
-      })
-      if (currentSession.value !== active) return
-      currentSession.value = saved
-      upsertSessionLocal(saved)
-      void refreshServerStats()
-    } catch (err) {
-      reportBackendFailure(err)
-      resetInFlightTimerState()
-      syncIdleClock()
+        updatedAt: nowIso,
+      }
+
+      if (backendAvailable.value) {
+        if (!requireBackendOnline()) {
+          resetInFlightTimerState()
+          syncIdleClock()
+          return
+        }
+        const alreadyCompleted = sessions.value.find(
+          (s) => s.id === targetSession.id && s.status === 'completed'
+        )
+        if (alreadyCompleted) {
+          finished = alreadyCompleted
+        } else {
+          try {
+            const saved = await patchSessionApi(targetSession.id, {
+              status: 'completed',
+              elapsedFocusSeconds: plannedSeconds,
+              endedAt: nowIso,
+            })
+            finished = saved
+          } catch (err) {
+            if (err instanceof ApiClientError && err.status === 409 && err.code === 'INVALID_TRANSITION') {
+              try {
+                const latest = await listSessions(scopeUserId, scopeMode)
+                sessions.value = latest
+                const matched = latest.find((s) => s.id === targetSession.id)
+                if (matched) finished = matched
+              } catch {
+                // fallback to local finished snapshot
+              }
+            } else {
+              reportBackendFailure(err)
+              clearPersistedTimerState(scopeMode, scopeUserId)
+              resetInFlightTimerState()
+              syncIdleClock()
+              return
+            }
+          }
+        }
+        if (mode.value !== scopeMode || currentActiveUserId() !== scopeUserId) return
+        upsertSessionLocal(finished)
+        void refreshServerStats()
+      } else {
+        const latestLocal = readJsonStrict<StudySession[]>(keyFor(scopeMode, 'sessions'), sessions.value)
+        sessions.value = latestLocal
+        const alreadyCompleted = latestLocal.find(
+          (s) => s.id === targetSession.id && s.status === 'completed'
+        )
+        if (alreadyCompleted) {
+          finished = alreadyCompleted
+        } else {
+          upsertSessionLocal(finished)
+        }
+      }
+
+      // Re-check claim after async I/O in case Web Locks was unavailable
+      if (hasReminderClaim(claimKey, scopeMode, scopeUserId)) {
+        applySilentPersistedState(readPersistedTimerState(scopeMode, scopeUserId))
+        return
+      }
+
+      writeReminderClaim(claimKey, { claimedAt: Date.now(), triggeredAt: nowIso }, scopeMode, scopeUserId)
+
+      clearTick()
+      runTargetEndAtMs = null
+      snoozeTargetEndAtMs = null
+
+      const remState = buildReminderState(finished.id, 1, 1, nowIso)
+      if (settings.value.reminderEnabled) {
+        currentSession.value = finished
+        activeReminder.value = remState
+        focusRemainingSeconds.value = 0
+        phase.value = 'reminding'
+        persistRemindingState(scopeMode, scopeUserId, finished, remState)
+      } else {
+        clearPersistedTimerState(scopeMode, scopeUserId)
+        resetInFlightTimerState()
+        syncIdleClock()
+      }
+
+      fireReminderSideEffectsOnce(remState)
+    })
+  } finally {
+    inFlightClaimKeys.delete(inflightId)
+  }
+}
+
+async function handleSnoozeExpiryIdempotently(
+  prevReminder: ActiveReminderState,
+  sessionSnapshot: StudySession,
+  scopeMode: AppMode,
+  scopeUserId: string
+): Promise<void> {
+  const nextAttemptNo = prevReminder.attemptNo + 1
+  const claimKey = `${prevReminder.sessionId}:${prevReminder.roundNo}:${nextAttemptNo}`
+  const inflightId = `${scopeMode}:${scopeUserId}:${claimKey}`
+  if (inFlightClaimKeys.has(inflightId)) return
+  inFlightClaimKeys.add(inflightId)
+
+  try {
+    await withCrossTabLock(`studywell_claim:${inflightId}`, async () => {
+      if (mode.value !== scopeMode || currentActiveUserId() !== scopeUserId) return
+
+      if (isReminderAlreadyResponded(prevReminder.sessionId, prevReminder.roundNo, nextAttemptNo)) {
+        clearPersistedTimerState(scopeMode, scopeUserId)
+        resetInFlightTimerState()
+        syncIdleClock()
+        return
+      }
+
+      if (hasReminderClaim(claimKey, scopeMode, scopeUserId)) {
+        applySilentPersistedState(readPersistedTimerState(scopeMode, scopeUserId))
+        return
+      }
+
+      const nowIso = new Date().toISOString()
+      writeReminderClaim(claimKey, { claimedAt: Date.now(), triggeredAt: nowIso }, scopeMode, scopeUserId)
+
+      clearTick()
+      snoozeTargetEndAtMs = null
+      snoozeRemainingSeconds.value = 0
+
+      const nextRem = buildReminderState(
+        prevReminder.sessionId,
+        prevReminder.roundNo,
+        nextAttemptNo,
+        nowIso,
+        prevReminder.recommendedExerciseId
+      )
+
+      if (settings.value.reminderEnabled) {
+        currentSession.value = sessionSnapshot
+        activeReminder.value = nextRem
+        phase.value = 'reminding'
+        persistRemindingState(scopeMode, scopeUserId, sessionSnapshot, nextRem)
+      } else {
+        clearPersistedTimerState(scopeMode, scopeUserId)
+        resetInFlightTimerState()
+        syncIdleClock()
+      }
+
+      fireReminderSideEffectsOnce(nextRem)
+    })
+  } finally {
+    inFlightClaimKeys.delete(inflightId)
+  }
+}
+
+function syncFromWallClock() {
+  if (phase.value === 'running' && currentSession.value && runTargetEndAtMs !== null) {
+    const remaining = Math.max(0, Math.ceil((runTargetEndAtMs - Date.now()) / 1000))
+    const planned = runPlannedSeconds || currentSession.value.plannedFocusSeconds
+    const elapsed = Math.min(planned, Math.max(0, planned - remaining))
+    if (remaining <= 0) {
+      focusRemainingSeconds.value = 0
+      currentSession.value = {
+        ...currentSession.value,
+        elapsedFocusSeconds: planned,
+        updatedAt: new Date().toISOString(),
+      }
+      clearTick()
+      const active = currentSession.value
+      void completeFocusSessionIdempotently(active, planned, mode.value, currentActiveUserId())
       return
     }
-  } else {
-    currentSession.value = finished
-    upsertSessionLocal(finished)
+    if (focusRemainingSeconds.value !== remaining) {
+      focusRemainingSeconds.value = remaining
+      currentSession.value = {
+        ...currentSession.value,
+        elapsedFocusSeconds: elapsed,
+        updatedAt: new Date().toISOString(),
+      }
+    }
+    return
   }
 
-  triggerReminderForSession(finished.id, 1, 1)
+  if (phase.value === 'snoozed' && activeReminder.value && snoozeTargetEndAtMs !== null) {
+    const remaining = Math.max(0, Math.ceil((snoozeTargetEndAtMs - Date.now()) / 1000))
+    snoozeRemainingSeconds.value = remaining
+    if (remaining <= 0) {
+      clearTick()
+      const prev = activeReminder.value
+      const sessSnapshot =
+        currentSession.value ??
+        sessions.value.find((s) => s.id === prev.sessionId) ?? {
+          id: prev.sessionId,
+          userId: currentActiveUserId(),
+          source: mode.value,
+          status: 'completed',
+          plannedFocusSeconds: plannedSecondsForCurrentMode(),
+          elapsedFocusSeconds: plannedSecondsForCurrentMode(),
+          startedAt: prev.triggeredAt,
+          endedAt: prev.triggeredAt,
+          createdAt: prev.triggeredAt,
+          updatedAt: prev.triggeredAt,
+        }
+      void handleSnoozeExpiryIdempotently(prev, sessSnapshot, mode.value, currentActiveUserId())
+    }
+    return
+  }
+
+  if (phase.value === 'exercising' && activeExerciseSession.value) {
+    if (!activeExerciseSession.value.paused && activeExerciseSession.value.remainingSeconds > 0) {
+      const now = Date.now()
+      if (exerciseLastTickMs <= 0) {
+        exerciseLastTickMs = now
+        return
+      }
+      const elapsedSec = Math.floor((now - exerciseLastTickMs) / 1000)
+      if (elapsedSec >= 1) {
+        exerciseLastTickMs += elapsedSec * 1000
+        activeExerciseSession.value.remainingSeconds = Math.max(
+          0,
+          activeExerciseSession.value.remainingSeconds - elapsedSec
+        )
+      }
+    }
+  }
 }
 
 function startTickLoop() {
   clearTick()
   tickId = window.setInterval(() => {
-    if (phase.value === 'running' && currentSession.value) {
-      if (focusRemainingSeconds.value <= 1) {
-        focusRemainingSeconds.value = 0
-        clearTick()
-        const active = currentSession.value
-        void handleNaturalFocusCompletion(active)
-      } else {
-        focusRemainingSeconds.value -= 1
-        const nextElapsed = Math.min(
-          currentSession.value.plannedFocusSeconds,
-          currentSession.value.elapsedFocusSeconds + 1
-        )
-        currentSession.value = {
-          ...currentSession.value,
-          elapsedFocusSeconds: nextElapsed,
-          updatedAt: new Date().toISOString(),
-        }
-      }
-      return
-    }
-
-    if (phase.value === 'snoozed') {
-      updateDelay()
-      return
-    }
-
-    if (phase.value === 'exercising' && activeExerciseSession.value) {
-      if (!activeExerciseSession.value.paused && activeExerciseSession.value.remainingSeconds > 0) {
-        activeExerciseSession.value.remainingSeconds -= 1
-      }
-    }
-  }, 1000)
+    syncFromWallClock()
+  }, 250)
 }
 
 async function recordReminderAction(
@@ -960,17 +1524,67 @@ async function recordReminderAction(
 export function useStudyWellStore() {
   if (!initialized) {
     initialized = true
+    window.addEventListener('focus', () => {
+      restorePageTitle()
+      checkPermission()
+      syncFromWallClock()
+    })
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        document.title = pageTitle
+      if (document.visibilityState === 'visible') {
+        if (document.hasFocus()) {
+          restorePageTitle()
+        }
         checkPermission()
-        updateDelay()
+        syncFromWallClock()
       }
     })
-    window.addEventListener('storage', e => {
-      if (e.key === preferenceKey('delay')) updateDelay()
+    window.addEventListener('storage', (e) => {
+      const currentTimerKey = timerStateKey()
+      if (e.key === currentTimerKey) {
+        if (!backendAvailable.value) {
+          sessions.value = readJsonStrict<StudySession[]>(keyFor(mode.value, 'sessions'), sessions.value)
+          reminders.value = readJsonStrict<ReminderLog[]>(keyFor(mode.value, 'reminders'), reminders.value)
+          activities.value = readJsonStrict<ActivityRecord[]>(keyFor(mode.value, 'activities'), activities.value)
+          committedReminderKeys.clear()
+          for (const r of reminders.value) {
+            committedReminderKeys.add(`${r.sessionId}:${r.roundNo}:${r.attemptNo}`)
+          }
+        } else if (backendOnline.value) {
+          const uid = currentActiveUserId()
+          const src = mode.value
+          void Promise.all([listSessions(uid, src), listReminders(uid, src)])
+            .then(([sessList, remList]) => {
+              if (uid === currentActiveUserId() && src === mode.value) {
+                sessions.value = sessList
+                reminders.value = remList
+                committedReminderKeys.clear()
+                for (const r of remList) {
+                  committedReminderKeys.add(`${r.sessionId}:${r.roundNo}:${r.attemptNo}`)
+                }
+              }
+            })
+            .catch(() => {})
+        }
+        void applySilentPersistedState(readPersistedTimerState())
+        return
+      }
+      if (!backendAvailable.value) {
+        if (e.key === keyFor(mode.value, 'sessions')) {
+          sessions.value = readJsonStrict<StudySession[]>(keyFor(mode.value, 'sessions'), sessions.value)
+        } else if (e.key === keyFor(mode.value, 'reminders')) {
+          reminders.value = readJsonStrict<ReminderLog[]>(keyFor(mode.value, 'reminders'), reminders.value)
+          committedReminderKeys.clear()
+          for (const r of reminders.value) {
+            committedReminderKeys.add(`${r.sessionId}:${r.roundNo}:${r.attemptNo}`)
+          }
+        } else if (e.key === keyFor(mode.value, 'activities')) {
+          activities.value = readJsonStrict<ActivityRecord[]>(keyFor(mode.value, 'activities'), activities.value)
+        }
+      }
     })
-    void bootStoreOnce().finally(() => { booting.value = false })
+    void bootStoreOnce().finally(() => {
+      booting.value = false
+    })
   }
 
   const isDemoMode = computed(() => mode.value === 'demo')
@@ -1058,12 +1672,15 @@ export function useStudyWellStore() {
       unlockReminderAudio()
     }
 
-    const nowIso = new Date().toISOString()
+    const scopeMode = mode.value
+    const scopeUserId = currentActiveUserId()
+    const nowMs = Date.now()
+    const nowIso = new Date(nowMs).toISOString()
     const planned = plannedSecondsForCurrentMode()
     const session: StudySession = {
       id: makeId('sess'),
-      userId: currentActiveUserId(),
-      source: mode.value,
+      userId: scopeUserId,
+      source: scopeMode,
       status: 'running',
       plannedFocusSeconds: planned,
       elapsedFocusSeconds: 0,
@@ -1073,22 +1690,45 @@ export function useStudyWellStore() {
       updatedAt: nowIso,
     }
 
+    let activeSession = session
     if (backendAvailable.value) {
       try {
-        const saved = await createSessionApi(session)
-        currentSession.value = saved
+        activeSession = await createSessionApi(session)
+        upsertSessionLocal(activeSession)
       } catch (err) {
         reportBackendFailure(err)
         return false
       }
-    } else {
-      currentSession.value = session
     }
 
+    const startedMs = Date.now()
+    const targetEndAtMs = startedMs + planned * 1000
+    runTargetEndAtMs = targetEndAtMs
+    runPlannedSeconds = planned
+    snoozeTargetEndAtMs = null
+
+    currentSession.value = activeSession
     focusRemainingSeconds.value = planned
     activeReminder.value = null
     activeExerciseSession.value = null
     phase.value = 'running'
+
+    writePersistedTimerState({
+      version: 1,
+      mode: scopeMode,
+      userId: scopeUserId,
+      phase: 'running',
+      sessionId: activeSession.id,
+      session: activeSession,
+      plannedSeconds: planned,
+      elapsedBeforeRunSeconds: 0,
+      startedRunAtMs: startedMs,
+      targetEndAtMs,
+      remainingSecondsWhenPaused: null,
+      activeReminder: null,
+      updatedAtMs: startedMs,
+    })
+
     startTickLoop()
     return true
   }
@@ -1097,17 +1737,33 @@ export function useStudyWellStore() {
     if (phase.value !== 'running' || !currentSession.value) return false
     if (!requireBackendOnline()) return false
     clearTick()
+
+    const scopeMode = mode.value
+    const scopeUserId = currentActiveUserId()
     const active = currentSession.value
+    const planned = runPlannedSeconds || active.plannedFocusSeconds
+    const frozenRemaining = Math.max(
+      1,
+      runTargetEndAtMs !== null
+        ? Math.min(planned, Math.max(1, Math.ceil((runTargetEndAtMs - Date.now()) / 1000)))
+        : focusRemainingSeconds.value
+    )
+    const frozenElapsed = Math.min(planned, Math.max(0, planned - frozenRemaining))
+
+    let pausedSession: StudySession = {
+      ...active,
+      status: 'paused',
+      elapsedFocusSeconds: frozenElapsed,
+      updatedAt: new Date().toISOString(),
+    }
 
     if (backendAvailable.value) {
       try {
-        const saved = await patchSessionApi(active.id, {
+        pausedSession = await patchSessionApi(active.id, {
           status: 'paused',
-          elapsedFocusSeconds: active.elapsedFocusSeconds,
+          elapsedFocusSeconds: frozenElapsed,
         })
-        currentSession.value = saved
-        phase.value = 'paused'
-        return true
+        upsertSessionLocal(pausedSession)
       } catch (err) {
         reportBackendFailure(err)
         if (phase.value === 'running') startTickLoop()
@@ -1115,12 +1771,29 @@ export function useStudyWellStore() {
       }
     }
 
-    currentSession.value = {
-      ...active,
-      status: 'paused',
-      updatedAt: new Date().toISOString(),
-    }
+    runTargetEndAtMs = null
+    runPlannedSeconds = planned
+
+    currentSession.value = pausedSession
+    focusRemainingSeconds.value = frozenRemaining
     phase.value = 'paused'
+
+    writePersistedTimerState({
+      version: 1,
+      mode: scopeMode,
+      userId: scopeUserId,
+      phase: 'paused',
+      sessionId: pausedSession.id,
+      session: pausedSession,
+      plannedSeconds: planned,
+      elapsedBeforeRunSeconds: frozenElapsed,
+      startedRunAtMs: null,
+      targetEndAtMs: null,
+      remainingSecondsWhenPaused: frozenRemaining,
+      activeReminder: null,
+      updatedAtMs: Date.now(),
+    })
+
     return true
   }
 
@@ -1130,28 +1803,59 @@ export function useStudyWellStore() {
     if (settings.value.soundEnabled) {
       unlockReminderAudio()
     }
+
+    const scopeMode = mode.value
+    const scopeUserId = currentActiveUserId()
     const active = currentSession.value
+    const planned = runPlannedSeconds || active.plannedFocusSeconds
+    const remaining = Math.max(1, focusRemainingSeconds.value)
+    const elapsedBefore = Math.min(planned, Math.max(0, planned - remaining))
+
+    let resumedSession: StudySession = {
+      ...active,
+      status: 'running',
+      elapsedFocusSeconds: elapsedBefore,
+      updatedAt: new Date().toISOString(),
+    }
 
     if (backendAvailable.value) {
       try {
-        const saved = await patchSessionApi(active.id, {
+        resumedSession = await patchSessionApi(active.id, {
           status: 'running',
-          elapsedFocusSeconds: active.elapsedFocusSeconds,
+          elapsedFocusSeconds: elapsedBefore,
         })
-        currentSession.value = saved
+        upsertSessionLocal(resumedSession)
       } catch (err) {
         reportBackendFailure(err)
         return false
       }
-    } else {
-      currentSession.value = {
-        ...active,
-        status: 'running',
-        updatedAt: new Date().toISOString(),
-      }
     }
 
+    const startedMs = Date.now()
+    const targetEndAtMs = startedMs + remaining * 1000
+    runTargetEndAtMs = targetEndAtMs
+    runPlannedSeconds = planned
+
+    currentSession.value = resumedSession
+    focusRemainingSeconds.value = remaining
     phase.value = 'running'
+
+    writePersistedTimerState({
+      version: 1,
+      mode: scopeMode,
+      userId: scopeUserId,
+      phase: 'running',
+      sessionId: resumedSession.id,
+      session: resumedSession,
+      plannedSeconds: planned,
+      elapsedBeforeRunSeconds: elapsedBefore,
+      startedRunAtMs: startedMs,
+      targetEndAtMs,
+      remainingSecondsWhenPaused: null,
+      activeReminder: null,
+      updatedAtMs: startedMs,
+    })
+
     startTickLoop()
     return true
   }
@@ -1166,12 +1870,20 @@ export function useStudyWellStore() {
     let saved: StudySession | null = null
 
     if (active && wasRunningOrPaused) {
+      const planned = runPlannedSeconds || active.plannedFocusSeconds
+      const currentElapsed =
+        phase.value === 'running' && runTargetEndAtMs !== null
+          ? Math.min(
+              planned,
+              Math.max(0, planned - Math.max(0, Math.ceil((runTargetEndAtMs - Date.now()) / 1000)))
+            )
+          : active.elapsedFocusSeconds
       const nowIso = new Date().toISOString()
       if (backendAvailable.value) {
         try {
           saved = await patchSessionApi(active.id, {
             status: 'ended',
-            elapsedFocusSeconds: active.elapsedFocusSeconds,
+            elapsedFocusSeconds: currentElapsed,
             endedAt: nowIso,
           })
           upsertSessionLocal(saved)
@@ -1185,6 +1897,7 @@ export function useStudyWellStore() {
         saved = {
           ...active,
           status: 'ended',
+          elapsedFocusSeconds: currentElapsed,
           endedAt: nowIso,
           updatedAt: nowIso,
         }
@@ -1192,10 +1905,8 @@ export function useStudyWellStore() {
       }
     }
 
-    currentSession.value = null
-    activeReminder.value = null
-    snoozeRemainingSeconds.value = 0
-    phase.value = 'idle'
+    clearPersistedTimerState(mode.value, currentActiveUserId())
+    resetInFlightTimerState()
     syncIdleClock()
     return saved
   }
@@ -1205,6 +1916,8 @@ export function useStudyWellStore() {
     if (!requireBackendOnline()) return false
 
     clearTick()
+    const scopeMode = mode.value
+    const scopeUserId = currentActiveUserId()
     const nowIso = new Date().toISOString()
     const planned = plannedSecondsForCurrentMode()
 
@@ -1235,8 +1948,8 @@ export function useStudyWellStore() {
     } else {
       const newSess: StudySession = {
         id: makeId('sess'),
-        userId: currentActiveUserId(),
-        source: mode.value,
+        userId: scopeUserId,
+        source: scopeMode,
         status: 'completed',
         plannedFocusSeconds: planned,
         elapsedFocusSeconds: planned,
@@ -1259,26 +1972,88 @@ export function useStudyWellStore() {
     }
 
     if (mode.value !== savedSession.source || currentActiveUserId() !== savedSession.userId) return false
+    runTargetEndAtMs = null
+    snoozeTargetEndAtMs = null
     currentSession.value = savedSession
     upsertSessionLocal(savedSession)
-    triggerReminderForSession(savedSession.id, 1, 1)
+
+    const claimKey = `${savedSession.id}:1:1`
+    writeReminderClaim(claimKey, { claimedAt: Date.now(), triggeredAt: nowIso }, scopeMode, scopeUserId)
+    const remState = buildReminderState(savedSession.id, 1, 1, nowIso)
+    if (settings.value.reminderEnabled) {
+      activeReminder.value = remState
+      focusRemainingSeconds.value = 0
+      phase.value = 'reminding'
+      persistRemindingState(scopeMode, scopeUserId, savedSession, remState)
+    } else {
+      clearPersistedTimerState(scopeMode, scopeUserId)
+      resetInFlightTimerState()
+      syncIdleClock()
+    }
+    fireReminderSideEffectsOnce(remState)
     return true
+  }
+
+  const selectReminderExercise = (exerciseId: string): void => {
+    if (phase.value !== 'reminding' || !activeReminder.value) return
+    const matched = findExerciseById(exerciseId)
+    if (!matched) return
+    const updated: ActiveReminderState = {
+      ...activeReminder.value,
+      recommendedExerciseId: matched.id,
+    }
+    activeReminder.value = updated
+    if (currentSession.value) {
+      persistRemindingState(mode.value, currentActiveUserId(), currentSession.value, updated)
+    }
   }
 
   // Reminder actions: snooze / skip / accept
   const snoozeReminder = async (): Promise<boolean> => {
     if (phase.value !== 'reminding' || !activeReminder.value) return false
+    const scopeMode = mode.value
+    const scopeUserId = currentActiveUserId()
     const reminder = activeReminder.value
+    const sessSnapshot =
+      currentSession.value ??
+      sessions.value.find((s) => s.id === reminder.sessionId) ?? {
+        id: reminder.sessionId,
+        userId: scopeUserId,
+        source: scopeMode,
+        status: 'completed',
+        plannedFocusSeconds: plannedSecondsForCurrentMode(),
+        elapsedFocusSeconds: plannedSecondsForCurrentMode(),
+        startedAt: reminder.triggeredAt,
+        endedAt: reminder.triggeredAt,
+        createdAt: reminder.triggeredAt,
+        updatedAt: reminder.triggeredAt,
+      }
     const res = await recordReminderAction(reminder, 'snooze')
     if (activeReminder.value !== reminder) return false
     if (!res.ok || !res.created) return false
-    snoozeRemainingSeconds.value = snoozeSecondsForCurrentMode()
-    deadline = Date.now() + snoozeRemainingSeconds.value * 1000
-    const key = preferenceKey('delay')
-    const payload = JSON.stringify({ deadline, reminder })
-    writeRaw(key, payload)
-    stored = readRaw(key) === payload
-    if (!stored) useToast().showToast('浏览器无法保存延后时间，请保持页面打开', 'warning')
+    restorePageTitle()
+    const snoozeSec = snoozeSecondsForCurrentMode()
+    const targetEnd = Date.now() + snoozeSec * 1000
+    snoozeTargetEndAtMs = targetEnd
+    snoozeRemainingSeconds.value = snoozeSec
+    const persisted = writePersistedTimerState({
+      version: 1,
+      mode: scopeMode,
+      userId: scopeUserId,
+      phase: 'snoozed',
+      sessionId: sessSnapshot.id,
+      session: sessSnapshot,
+      plannedSeconds: sessSnapshot.plannedFocusSeconds,
+      elapsedBeforeRunSeconds: sessSnapshot.elapsedFocusSeconds,
+      startedRunAtMs: null,
+      targetEndAtMs: targetEnd,
+      remainingSecondsWhenPaused: null,
+      activeReminder: reminder,
+      updatedAtMs: Date.now(),
+    })
+    if (!persisted) {
+      useToast().showToast('浏览器无法保存延后时间，请保持页面打开', 'warning')
+    }
     phase.value = 'snoozed'
     startTickLoop()
     return true
@@ -1289,10 +2064,8 @@ export function useStudyWellStore() {
     const reminder = activeReminder.value
     const res = await recordReminderAction(reminder, 'skip')
     if (!res.ok || !res.created || activeReminder.value !== reminder) return false
-    clearTick()
-    activeReminder.value = null
-    currentSession.value = null
-    phase.value = 'idle'
+    clearPersistedTimerState(mode.value, currentActiveUserId())
+    resetInFlightTimerState()
     syncIdleClock()
     return res.created
   }
@@ -1312,7 +2085,10 @@ export function useStudyWellStore() {
       return false
     }
 
+    restorePageTitle()
+    clearPersistedTimerState(mode.value, currentActiveUserId())
     const countdownSec = getExerciseCountdownSeconds(target)
+    exerciseLastTickMs = Date.now()
     activeExerciseSession.value = {
       actionKey: `rem:${res.log.id}`,
       sessionId: remSnapshot.sessionId,
@@ -1335,6 +2111,7 @@ export function useStudyWellStore() {
     clearTick()
     const countdownSec = getExerciseCountdownSeconds(exercise)
     const uid = makeId('quick')
+    exerciseLastTickMs = Date.now()
     activeExerciseSession.value = {
       actionKey: `quick:${uid}`,
       sessionId: null,
@@ -1353,6 +2130,9 @@ export function useStudyWellStore() {
   const togglePauseExercise = () => {
     if (!activeExerciseSession.value) return
     activeExerciseSession.value.paused = !activeExerciseSession.value.paused
+    if (!activeExerciseSession.value.paused) {
+      exerciseLastTickMs = Date.now()
+    }
   }
 
   const confirmCompleteExercise = async (): Promise<{
@@ -1586,7 +2366,11 @@ export function useStudyWellStore() {
     const deletedReminderIds = new Set(
       reminders.value.filter((r) => r.sessionId === id).map((r) => r.id)
     )
-    if (activeReminder.value?.sessionId === id) cancelSnooze()
+    if (activeReminder.value?.sessionId === id || currentSession.value?.id === id) {
+      clearPersistedTimerState(mode.value, currentActiveUserId())
+      resetInFlightTimerState()
+      syncIdleClock()
+    }
     sessions.value = sessions.value.filter((s) => s.id !== id)
     reminders.value = reminders.value.filter((r) => r.sessionId !== id)
     const nowIso = new Date().toISOString()
@@ -1710,12 +2494,14 @@ export function useStudyWellStore() {
   // Independent Reset & Clear Actions
   const resetDemoDataOnly = async (): Promise<boolean> => {
     if (!requireBackendOnline()) return false
+    const targetUid = activeUserIdFor('demo')
 
     if (backendAvailable.value) {
-      const targetUid = activeUserIdFor('demo')
       try {
         await resetUserDataApi(targetUid, 'demo', 'reseed')
         forgetDelay('demo')
+        clearPersistedTimerState('demo', targetUid)
+        clearReminderClaims('demo', targetUid)
         if (mode.value === 'demo') {
           resetInFlightTimerState()
           await hydrateFromBackend()
@@ -1734,6 +2520,8 @@ export function useStudyWellStore() {
     writeJson(keyFor('demo', 'sessions'), clone(INITIAL_DEMO_SESSIONS))
     writeJson(keyFor('demo', 'reminders'), clone(INITIAL_DEMO_REMINDERS))
     forgetDelay('demo')
+    clearPersistedTimerState('demo', targetUid)
+    clearReminderClaims('demo', targetUid)
     writeJson(keyFor('demo', 'activities'), clone(INITIAL_DEMO_RECORDS))
     writeJson(keyFor('demo', 'feedbacks'), [])
 
@@ -1746,12 +2534,14 @@ export function useStudyWellStore() {
 
   const clearModeDataOnly = async (targetMode: AppMode): Promise<boolean> => {
     if (!requireBackendOnline()) return false
+    const targetUid = activeUserIdFor(targetMode)
 
     if (backendAvailable.value) {
-      const targetUid = activeUserIdFor(targetMode)
       try {
         await resetUserDataApi(targetUid, targetMode, 'clear')
         forgetDelay(targetMode)
+        clearPersistedTimerState(targetMode, targetUid)
+        clearReminderClaims(targetMode, targetUid)
         if (mode.value === targetMode) {
           resetInFlightTimerState()
           sessions.value = []
@@ -1773,6 +2563,8 @@ export function useStudyWellStore() {
     writeJson(keyFor(targetMode, 'sessions'), [])
     writeJson(keyFor(targetMode, 'reminders'), [])
     forgetDelay(targetMode)
+    clearPersistedTimerState(targetMode, targetUid)
+    clearReminderClaims(targetMode, targetUid)
     writeJson(keyFor(targetMode, 'activities'), [])
     writeJson(keyFor(targetMode, 'feedbacks'), [])
 
@@ -2076,6 +2868,7 @@ export function useStudyWellStore() {
     resumeFocus,
     endFocusManually,
     triggerReminderNowForDemo,
+    selectReminderExercise,
     snoozeReminder,
     cancelSnooze,
     toggleNotifications,
