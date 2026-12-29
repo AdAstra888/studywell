@@ -36,7 +36,7 @@ const BUILT_IN_STEP_META: Record<string, BuiltInStepMeta> = {
     weights: [3, 5, 12],
   },
   ex_shoulder_stretch: {
-    shortTitles: ['十指交叉', '吸气上举', '呼气放松', '重复4次'],
+    shortTitles: ['十指交叉', '吸气上举', '呼气放松', '均匀重复'],
     weights: [10, 15, 15, 20],
   },
   ex_wrist_flex: {
@@ -44,12 +44,12 @@ const BUILT_IN_STEP_META: Record<string, BuiltInStepMeta> = {
     weights: [8, 8, 7, 7],
   },
   ex_ankle_pump: {
-    shortTitles: ['坐直平放', '勾起脚尖', '踮起脚尖', '交替6次'],
+    shortTitles: ['坐直平放', '勾起脚尖', '踮起脚尖', '交替重复'],
     weights: [6, 10, 10, 14],
   },
   ex_breathing_444: {
-    shortTitles: ['鼻吸4秒', '轻屏4秒', '缓呼4秒', '重复3轮'],
-    weights: [8, 8, 8, 12],
+    shortTitles: ['缓慢吸气', '屏息保持', '缓慢呼气', '重复练习'],
+    weights: [4, 4, 4, 24],
   },
 }
 

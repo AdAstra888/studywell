@@ -62,7 +62,7 @@ export const poses: Record<string, PoseMeta | undefined> = {
     quiet: true,
     postureBadge: '安静坐姿',
     label: '视线离开屏幕，远眺约 6 米外远处景物',
-    cardCue: '视线离开屏幕，远眺 6 米外景物 20 秒',
+    cardCue: '视线离开屏幕，抬头远眺约 6 米外景物',
     callouts: {
       left: '视线离开屏幕',
       right: '远眺 6 米外景物',
@@ -109,8 +109,8 @@ export const poses: Record<string, PoseMeta | undefined> = {
     shortCategoryLabel: '呼吸',
     quiet: true,
     postureBadge: '安静坐姿',
-    label: '坐直放松双肩，按吸气 4 秒、轻屏 4 秒、呼气 4 秒节律呼吸',
-    cardCue: '鼻吸 4 秒、轻屏 4 秒、缓呼 4 秒调节状态',
+    label: '吸气 4 秒 · 屏息 4 秒 · 呼气 4 秒',
+    cardCue: '鼻子缓慢吸气 4 秒、屏息保持 4 秒、缓慢呼气 4 秒',
     callouts: {
       left: '双肩自然下沉',
       right: '4-4-4 匀速呼吸',
