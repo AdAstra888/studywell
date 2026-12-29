@@ -26,6 +26,7 @@ import {
   useStudyWellStore,
 } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
+import { resolvedAppearance } from '@/utils/appearance'
 import EChartBox from '@/components/EChartBox.vue'
 import ActivityEditorModal from '@/components/ActivityEditorModal.vue'
 
@@ -74,13 +75,17 @@ const hasCompletedDistribution = computed(() => store.categoryDistribution.value
 
 const trendOption = computed<EChartsOption>(() => {
   const days = store.dailyStats7d.value
+  const t = resolvedAppearance.value
   return {
     tooltip: {
       trigger: 'axis',
+      backgroundColor: t.cardHex,
+      borderColor: t.slate200Hex,
+      textStyle: { color: t.chartLabelTextHex },
     },
     legend: {
       bottom: 0,
-      textStyle: { color: '#475569', fontSize: 12 },
+      textStyle: { color: t.chartLegendTextHex, fontSize: 12 },
     },
     grid: {
       top: 28,
@@ -91,25 +96,25 @@ const trendOption = computed<EChartsOption>(() => {
     xAxis: {
       type: 'category',
       data: days.map((d) => d.date.slice(5)),
-      axisLine: { lineStyle: { color: '#cbd5e1' } },
-      axisLabel: { color: '#64748b', fontSize: 11 },
+      axisLine: { lineStyle: { color: t.chartAxisLineHex } },
+      axisLabel: { color: t.chartAxisTextHex, fontSize: 11 },
     },
     yAxis: [
       {
         type: 'value',
         name: '专注(分)',
         minInterval: 10,
-        nameTextStyle: { color: '#64748b', fontSize: 11 },
-        splitLine: { lineStyle: { color: '#f1f5f9' } },
-        axisLabel: { color: '#64748b', fontSize: 11 },
+        nameTextStyle: { color: t.chartAxisTextHex, fontSize: 11 },
+        splitLine: { lineStyle: { color: t.chartSplitLineHex } },
+        axisLabel: { color: t.chartAxisTextHex, fontSize: 11 },
       },
       {
         type: 'value',
         name: '次数',
         minInterval: 1,
-        nameTextStyle: { color: '#64748b', fontSize: 11 },
+        nameTextStyle: { color: t.chartAxisTextHex, fontSize: 11 },
         splitLine: { show: false },
-        axisLabel: { color: '#64748b', fontSize: 11 },
+        axisLabel: { color: t.chartAxisTextHex, fontSize: 11 },
       },
     ],
     series: [
@@ -117,7 +122,7 @@ const trendOption = computed<EChartsOption>(() => {
         name: '专注时长(分钟)',
         type: 'bar',
         barMaxWidth: 26,
-        itemStyle: { color: '#6ee7b7', borderRadius: [6, 6, 0, 0] },
+        itemStyle: { color: t.chartBarHex, borderRadius: [6, 6, 0, 0] },
         data: days.map((d) => Number((d.focusSeconds / 60).toFixed(1))),
       },
       {
@@ -126,8 +131,8 @@ const trendOption = computed<EChartsOption>(() => {
         yAxisIndex: 1,
         smooth: true,
         symbolSize: 8,
-        itemStyle: { color: '#2e7d63' },
-        lineStyle: { width: 2.5, color: '#2e7d63' },
+        itemStyle: { color: t.chartPrimaryLineHex },
+        lineStyle: { width: 2.5, color: t.chartPrimaryLineHex },
         data: days.map((d) => d.completedBreakCount),
       },
       {
@@ -146,14 +151,18 @@ const trendOption = computed<EChartsOption>(() => {
 
 const distributionOption = computed<EChartsOption>(() => {
   const dist = store.categoryDistribution.value
+  const t = resolvedAppearance.value
   return {
     tooltip: {
       trigger: 'item',
       formatter: '{b}：{c} 次（{d}%）',
+      backgroundColor: t.cardHex,
+      borderColor: t.slate200Hex,
+      textStyle: { color: t.chartLabelTextHex },
     },
     legend: {
       bottom: 0,
-      textStyle: { color: '#475569', fontSize: 11 },
+      textStyle: { color: t.chartLegendTextHex, fontSize: 11 },
     },
     series: [
       {
@@ -164,14 +173,19 @@ const distributionOption = computed<EChartsOption>(() => {
         avoidLabelOverlap: true,
         itemStyle: {
           borderRadius: 8,
-          borderColor: '#ffffff',
+          borderColor: t.chartPieBorderHex,
           borderWidth: 2,
         },
         label: {
           show: true,
           formatter: '{c}次',
           fontSize: 11,
-          color: '#334155',
+          color: t.chartLabelTextHex,
+        },
+        labelLine: {
+          lineStyle: {
+            color: t.chartLabelLineHex,
+          },
         },
         data: dist.map((item) => ({
           name: item.name,

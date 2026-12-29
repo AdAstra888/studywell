@@ -34,15 +34,21 @@ const chartEl = ref<HTMLDivElement | null>(null)
 let chartInstance: ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
 
+type ChartHostEl = HTMLDivElement & { __getEChartOption?: () => unknown }
+
 const renderChart = () => {
   if (!chartEl.value || props.empty) return
   if (!chartInstance) {
     chartInstance = echarts.init(chartEl.value)
   }
   chartInstance.setOption(props.option, { notMerge: true })
+  ;(chartEl.value as ChartHostEl).__getEChartOption = () => chartInstance?.getOption() ?? null
 }
 
 const disposeChart = () => {
+  if (chartEl.value) {
+    delete (chartEl.value as ChartHostEl).__getEChartOption
+  }
   if (chartInstance) {
     chartInstance.dispose()
     chartInstance = null
@@ -92,6 +98,6 @@ onBeforeUnmount(() => {
         <p class="mt-1 text-xs text-slate-400">完成微运动或手动补录记录后，图表将立即自动更新</p>
       </slot>
     </div>
-    <div v-show="!empty" ref="chartEl" class="h-full w-full"></div>
+    <div v-show="!empty" ref="chartEl" data-testid="echart-host" class="h-full w-full"></div>
   </div>
 </template>

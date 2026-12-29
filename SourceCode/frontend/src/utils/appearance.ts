@@ -39,6 +39,15 @@ export interface ResolvedAppearanceTokens {
   slate100Hex: string
   slate200Hex: string
   slate300Hex: string
+  chartAxisTextHex: string
+  chartLegendTextHex: string
+  chartLabelTextHex: string
+  chartAxisLineHex: string
+  chartSplitLineHex: string
+  chartPieBorderHex: string
+  chartLabelLineHex: string
+  chartPrimaryLineHex: string
+  chartBarHex: string
   wasAutoAdjusted: boolean
   buttonContrast: number
   textContrast: number
@@ -422,6 +431,19 @@ export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppeara
       rgbToHex(brandRgb) !== rawHex ||
       (state.lightness === 'dark' && relativeLuminance(rawRgb) < 0.045))
 
+  const isDark = state.lightness === 'dark'
+  const chartAxisTextHex = isDark ? '#d0dfed' : '#334155'
+  const chartLegendTextHex = isDark ? '#e4edf6' : '#1e293b'
+  const chartLabelTextHex = isDark ? '#eef4fb' : '#1e293b'
+  const chartAxisLineHex = isDark ? '#64748b' : '#94a3b8'
+  const chartSplitLineHex = isDark ? '#364a62' : '#cbd5e1'
+  const chartPieBorderHex = rgbToHex(surfaces.card)
+  const chartLabelLineHex = isDark ? '#94a3b8' : '#64748b'
+  const chartPrimaryLineHex = isDark ? rgbToHex(brandTextRgb) : rgbToHex(brandRgb)
+  const chartBarHex = isDark
+    ? rgbToHex(mixRgb(brandTextRgb, surfaces.card, 0.45))
+    : rgbToHex(mixRgb(brandRgb, surfaces.card, 0.42))
+
   return {
     rawHex,
     brandHex: rgbToHex(brandRgb),
@@ -437,6 +459,15 @@ export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppeara
     slate100Hex: rgbToHex(surfaces.slate100),
     slate200Hex: rgbToHex(surfaces.slate200),
     slate300Hex: rgbToHex(surfaces.slate300),
+    chartAxisTextHex,
+    chartLegendTextHex,
+    chartLabelTextHex,
+    chartAxisLineHex,
+    chartSplitLineHex,
+    chartPieBorderHex,
+    chartLabelLineHex,
+    chartPrimaryLineHex,
+    chartBarHex,
     wasAutoAdjusted,
     buttonContrast,
     textContrast,
