@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { accents, accent, tones, tone, selectTheme } from '@/utils/theme'
+import { ref, watch } from 'vue'
+import {
+  PRESET_ACCENTS,
+  appearance,
+  normalizeHex,
+  resetAppearanceToDefault,
+  resolvedAppearance,
+  selectCustomColor,
+  selectPresetAccent,
+  selectTone,
+  setBgBrightness,
+  tones,
+  type AccentPreset,
+  type ToneMode,
+} from '@/utils/appearance'
 import {
   RotateCcw,
   Eraser,
@@ -14,6 +27,8 @@ import {
   Send,
   Bell,
   Volume2,
+  Palette,
+  Sun,
 } from 'lucide-vue-next'
 import { toShanghaiDateKey, useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
@@ -25,6 +40,63 @@ const { showToast } = useToast()
 const feedbackContent = ref('')
 const feedbackRating = ref<number | null>(5)
 const submittingFeedback = ref(false)
+const hexInputText = ref(appearance.customHex)
+const hexInputError = ref('')
+
+watch(
+  () => appearance.customHex,
+  (nextHex) => {
+    hexInputText.value = nextHex
+    hexInputError.value = ''
+  }
+)
+
+const handleSelectPreset = (key: AccentPreset) => {
+  selectPresetAccent(key)
+}
+
+const handleColorPickerInput = (event: Event) => {
+  const val = (event.target as HTMLInputElement).value
+  hexInputText.value = val
+  hexInputError.value = ''
+  selectCustomColor(val)
+}
+
+const handleHexInput = (event: Event) => {
+  const val = (event.target as HTMLInputElement).value
+  hexInputText.value = val
+  const norm = normalizeHex(val)
+  if (norm && val.trim().replace(/^#/, '').length === 6) {
+    hexInputError.value = ''
+    selectCustomColor(norm)
+  } else {
+    hexInputError.value = ''
+  }
+}
+
+const handleHexCommit = () => {
+  const ok = selectCustomColor(hexInputText.value)
+  if (!ok) {
+    hexInputError.value = '请输入有效的六位色值，例如 #2563eb'
+  } else {
+    hexInputError.value = ''
+  }
+}
+
+const handleSelectTone = (key: ToneMode) => {
+  selectTone(key)
+}
+
+const handleBrightnessInput = (event: Event) => {
+  const val = Number((event.target as HTMLInputElement).value)
+  setBgBrightness(val)
+}
+
+const handleResetAppearance = () => {
+  resetAppearanceToDefault()
+  hexInputError.value = ''
+  showToast('已恢复默认外观（松绿 · 浅色 · 标准亮度），时长设置与记录不受影响', 'info')
+}
 
 const handleSwitchMode = async (target: 'demo' | 'normal') => {
   if (store.mode.value === target) return
@@ -456,22 +528,174 @@ const formatFeedbackTime = (iso: string) => {
       </div>
     </section>
 
-    <section class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
-      <h2 class="font-bold text-slate-900">外观 · 保存在此浏览器</h2>
-      <div class="mt-3 flex flex-wrap gap-4 text-sm">
-        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="主题色">
-          主题色
-          <button v-for="(name, key) in accents" :key="key" :aria-pressed="accent === key"
-            class="rounded-xl border border-slate-200 px-3 py-2"
-            :class="accent === key ? 'bg-[#2e7d63] text-white' : ''"
-            @click="selectTheme(key, tone)">{{ name }}</button>
+    <section
+      data-testid="appearance-section"
+      class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <Palette class="h-4 w-4 text-emerald-700" />
+          <h2 class="text-sm font-bold text-slate-900">外观设置 · 保存在当前浏览器</h2>
         </div>
-        <div class="flex items-center gap-2" role="group" aria-label="明暗">
-          明暗
-          <button v-for="(name, key) in tones" :key="key" :aria-pressed="tone === key"
-            class="rounded-xl border border-slate-200 px-3 py-2"
-            :class="tone === key ? 'bg-[#2e7d63] text-white' : ''"
-            @click="selectTheme(accent, key)">{{ name }}</button>
+        <button
+          type="button"
+          data-testid="btn-reset-appearance"
+          class="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+          @click="handleResetAppearance"
+        >
+          <RotateCcw class="h-3.5 w-3.5" />
+          恢复默认外观
+        </button>
+      </div>
+      <p class="mt-1 text-xs text-slate-500">
+        可自由选择预设主题色或自定义主色，并调节浅色/深色与背景亮度；系统会自动保证文字对比度清晰可读。
+      </p>
+
+      <div class="mt-4 space-y-4 text-sm">
+        <!-- Preset & Custom Accent Color -->
+        <div class="space-y-2.5">
+          <p class="text-xs font-semibold text-slate-700">主题色（预设与自定义）</p>
+          <div class="flex flex-wrap items-center gap-2" role="group" aria-label="预设主题色">
+            <button
+              v-for="(meta, key) in PRESET_ACCENTS"
+              :key="key"
+              type="button"
+              :data-testid="`appearance-preset-${key}`"
+              :aria-pressed="appearance.colorMode === 'preset' && appearance.preset === key"
+              class="inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition"
+              :class="
+                appearance.colorMode === 'preset' && appearance.preset === key
+                  ? 'border-emerald-500 bg-[#2e7d63] text-white shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              "
+              @click="handleSelectPreset(key)"
+            >
+              <span
+                class="h-3.5 w-3.5 shrink-0 rounded-full border border-white/70 shadow-2xs"
+                :style="{ backgroundColor: meta.hex }"
+                aria-hidden="true"
+              ></span>
+              <span>{{ meta.label }}</span>
+            </button>
+
+            <div
+              class="flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-1.5"
+              :class="
+                appearance.colorMode === 'custom'
+                  ? 'border-emerald-500 bg-emerald-50/70'
+                  : 'border-slate-200 bg-slate-50/60'
+              "
+            >
+              <label
+                for="appearance-color-picker"
+                class="text-xs font-medium text-slate-700 whitespace-nowrap"
+              >
+                自定义颜色
+              </label>
+              <input
+                id="appearance-color-picker"
+                type="color"
+                data-testid="appearance-color-picker"
+                aria-label="选择自定义主题色"
+                :value="appearance.customHex"
+                class="h-11 w-11 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+                @input="handleColorPickerInput"
+              />
+              <input
+                type="text"
+                data-testid="appearance-hex-input"
+                aria-label="输入十六进制色值"
+                :value="hexInputText"
+                maxlength="7"
+                placeholder="#2563eb"
+                class="min-h-[44px] w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 outline-none focus:border-emerald-500"
+                @input="handleHexInput"
+                @blur="handleHexCommit"
+                @keydown.enter.prevent="handleHexCommit"
+              />
+            </div>
+          </div>
+
+          <p v-if="hexInputError" class="text-xs font-medium text-rose-600">
+            {{ hexInputError }}
+          </p>
+
+          <div
+            v-if="resolvedAppearance.wasAutoAdjusted"
+            data-testid="appearance-contrast-note"
+            class="flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-900"
+          >
+            <span>已自动微调主色以确保文字清晰可读（对比度 ≥ 4.5:1）</span>
+            <span class="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold">
+              <span
+                class="inline-block h-3.5 w-3.5 rounded-full border border-slate-300"
+                :style="{ backgroundColor: resolvedAppearance.brandHex }"
+                aria-hidden="true"
+              ></span>
+              按钮色 {{ resolvedAppearance.brandHex }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Light / Dark Mode & Background Brightness -->
+        <div class="grid grid-cols-1 gap-4 pt-1 md:grid-cols-2">
+          <div>
+            <p class="text-xs font-semibold text-slate-700">明暗模式</p>
+            <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="明暗模式">
+              <button
+                v-for="(name, key) in tones"
+                :key="key"
+                type="button"
+                :data-testid="`appearance-tone-${key}`"
+                :aria-pressed="appearance.lightness === key"
+                class="min-h-[44px] min-w-[76px] rounded-xl border px-4 py-2 text-xs font-semibold transition"
+                :class="
+                  appearance.lightness === key
+                    ? 'border-emerald-500 bg-[#2e7d63] text-white shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                "
+                @click="handleSelectTone(key)"
+              >
+                {{ name }}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <label
+                for="appearance-brightness-slider"
+                class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+              >
+                <Sun class="h-3.5 w-3.5 text-emerald-700" />
+                背景亮度微调
+              </label>
+              <span
+                data-testid="appearance-brightness-value"
+                class="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-700"
+              >
+                {{ appearance.bgBrightness }}%
+              </span>
+            </div>
+            <div class="mt-2 flex min-h-[44px] items-center">
+              <input
+                id="appearance-brightness-slider"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                data-testid="appearance-brightness-slider"
+                :value="appearance.bgBrightness"
+                class="appearance-slider h-11 w-full cursor-pointer"
+                @input="handleBrightnessInput"
+              />
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-500">
+              <span>{{ appearance.lightness === 'dark' ? '更深邃 (0%)' : '较柔和 (0%)' }}</span>
+              <span>标准 (50%)</span>
+              <span>{{ appearance.lightness === 'dark' ? '较柔和 (100%)' : '较明亮 (100%)' }}</span>
+            </div>
+          </div>
         </div>
       </div>
     </section>
