@@ -90,3 +90,294 @@ input[type="range"].appearance-slider {
 [data-tone="dark"] [class*="text-rose-"] { color: #ffcada; }
 [data-tone="dark"] :is(.bg-sky-50,.bg-sky-100,.bg-violet-50,.bg-violet-100,.bg-teal-50) { background: #303959; }
 [data-tone="dark"] :is([class*="text-sky-"],[class*="text-violet-"],[class*="text-teal-"]) { color: #ccdeff; }
+
+/* Ensure primary navigation & mode switcher meet >=44x44 touch target across desktop & mobile */
+header nav a,
+header [data-testid="mode-switcher"] button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Home Desk (Idle D × Focus Calm E) */
+.home-desk-canvas {
+  --home-canvas-bg: color-mix(in srgb, var(--surface, #f4f7f6) 55%, #fffcf4 45%);
+  --home-dot-color: rgba(53, 59, 69, 0.14);
+  --home-ink-border: #353b45;
+  --home-ink-border-soft: rgba(53, 59, 69, 0.28);
+  --home-ink-shadow: rgba(53, 59, 69, 0.14);
+  --home-card-shadow: rgba(53, 59, 69, 0.08);
+  --home-ring-active: var(--brand);
+  --home-ring-idle: color-mix(in srgb, var(--brand) 82%, var(--color-emerald-200) 18%);
+  --home-ring-track: var(--color-emerald-100);
+  --sticker-fill: #ffffff;
+  --sticker-stroke: #353b45;
+  --sticker-steam: #353b45;
+  --sticker-shadow: drop-shadow(0 5px 0 rgba(53, 59, 69, 0.08));
+  --deco-left-bg: #fbf1d4;
+  --deco-left-text: #2f353f;
+  --deco-right-bg: #fce4df;
+  --deco-right-text: #2f353f;
+  --stat-focus-bg: #dff1fc;
+  --stat-focus-text: #0f2942;
+  --stat-focus-dot: #4ea5e2;
+  --stat-move-bg: #fce4dd;
+  --stat-move-text: #3e1e17;
+  --stat-move-dot: #eb8f73;
+  --tl-next-bg: #fbf1d4;
+  --tl-next-text: #332910;
+  --tl-next-border: #353b45;
+  --tl-dash-color: rgba(53, 59, 69, 0.34);
+
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  border: 2px solid var(--home-ink-border-soft);
+  background-color: var(--home-canvas-bg);
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04);
+  transition: background-color 0.35s ease, border-color 0.35s ease;
+}
+
+[data-tone="dark"] .home-desk-canvas {
+  --home-canvas-bg: color-mix(in srgb, var(--color-white, #1b2737) 72%, var(--surface, #101722) 28%);
+  --home-dot-color: rgba(216, 229, 244, 0.11);
+  --home-ink-border: #7d92ab;
+  --home-ink-border-soft: rgba(148, 169, 194, 0.32);
+  --home-ink-shadow: rgba(2, 6, 16, 0.45);
+  --home-card-shadow: rgba(2, 6, 16, 0.32);
+  --home-ring-active: var(--brand-text);
+  --home-ring-idle: color-mix(in srgb, var(--brand-text) 82%, var(--color-emerald-200) 18%);
+  --home-ring-track: var(--color-emerald-100);
+  --sticker-fill: #d8e1ec;
+  --sticker-stroke: #263140;
+  --sticker-steam: #9fb2c8;
+  --sticker-shadow: drop-shadow(0 0 1px rgba(216, 225, 236, 0.36)) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.28));
+  --deco-left-bg: #3b3320;
+  --deco-left-text: #f7e8c3;
+  --deco-right-bg: #452b2a;
+  --deco-right-text: #ffdad6;
+  --stat-focus-bg: #1f364d;
+  --stat-focus-text: #d9eeff;
+  --stat-focus-dot: #68b8f5;
+  --stat-move-bg: #452b27;
+  --stat-move-text: #ffdfd7;
+  --stat-move-dot: #f29e84;
+  --tl-next-bg: #3b3320;
+  --tl-next-text: #f7e8c3;
+  --tl-next-border: #c8b68c;
+  --tl-dash-color: rgba(186, 204, 224, 0.38);
+
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
+}
+
+.home-desk-dots {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--home-dot-color) 1.35px, transparent 1.35px);
+  background-size: 22px 22px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 1;
+  transition: opacity 0.38s ease;
+}
+
+.home-desk-dots.is-calm-hidden {
+  opacity: 0;
+}
+
+/* Smooth focus-calm fade out while strictly preserving layout footprint */
+.home-calm-fade {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+}
+
+.home-calm-fade.is-calm-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Stationery stickers layer (desktop wide only, zero overlap, zero horizontal overflow) */
+.desk-stickers-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.38s ease, visibility 0.38s ease;
+}
+
+.desk-stickers-layer.is-calm-hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.desk-sticker {
+  position: absolute;
+  filter: var(--sticker-shadow);
+  pointer-events: none;
+}
+
+.desk-sticker svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.desk-sticker--headphones {
+  width: clamp(112px, 12.2vw, 142px);
+  left: clamp(22px, 6%, 90px);
+  top: 22px;
+  transform: rotate(-12deg);
+}
+
+.desk-sticker--book {
+  width: clamp(118px, 13vw, 152px);
+  left: clamp(18px, 4.2%, 68px);
+  bottom: 18px;
+  transform: rotate(7deg);
+}
+
+.desk-sticker--coffee {
+  width: clamp(98px, 10.6vw, 124px);
+  right: clamp(22px, 6.2%, 94px);
+  top: 18px;
+  transform: rotate(10deg);
+}
+
+.desk-sticker--pencil {
+  width: clamp(94px, 10vw, 118px);
+  right: clamp(20px, 5.2%, 82px);
+  bottom: 24px;
+  transform: rotate(-6deg);
+}
+
+.desk-deco-pill {
+  position: absolute;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.desk-deco-pill--left {
+  left: clamp(118px, 15.5%, 200px);
+  top: 162px;
+  background-color: var(--deco-left-bg);
+  color: var(--deco-left-text);
+}
+
+.desk-deco-pill--right {
+  right: clamp(112px, 14.5%, 188px);
+  top: 186px;
+  background-color: var(--deco-right-bg);
+  color: var(--deco-right-text);
+}
+
+@media (max-width: 1119px) {
+  .desk-deco-pill {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .desk-stickers-layer {
+    display: none;
+  }
+}
+
+/* Tactile Exist-style buttons & pills inside Home */
+.home-dur-pill {
+  min-height: 44px;
+  min-width: 78px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 2px solid var(--home-ink-border-soft);
+  background-color: var(--color-white);
+  color: var(--color-slate-700);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 var(--home-card-shadow);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.home-dur-pill:hover:not(:disabled) {
+  border-color: var(--home-ink-border);
+  background-color: var(--color-slate-50);
+}
+
+.home-dur-pill.is-selected {
+  border-color: var(--home-ink-border);
+  background-color: var(--color-emerald-100);
+  color: var(--color-emerald-900);
+  box-shadow: 0 2.5px 0 var(--home-ink-shadow);
+}
+
+.home-cta-primary {
+  min-height: 50px;
+  height: 50px;
+  border-radius: 999px;
+  border: 2.2px solid var(--home-ink-border);
+  background-color: var(--brand);
+  color: #ffffff;
+  box-shadow: 0 3.5px 0 var(--home-ink-shadow);
+  transition: filter 0.2s ease, transform 0.15s ease;
+}
+
+.home-cta-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.home-cta-pause {
+  min-height: 50px;
+  height: 50px;
+  border-radius: 999px;
+  border: 2.2px solid var(--home-ink-border);
+  background-color: var(--color-amber-500);
+  color: #ffffff;
+  box-shadow: 0 3.5px 0 var(--home-ink-shadow);
+  transition: filter 0.2s ease, transform 0.15s ease;
+}
+
+.home-cta-pause:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.home-cta-secondary {
+  min-height: 50px;
+  height: 50px;
+  border-radius: 999px;
+  border: 2.2px solid var(--home-ink-border);
+  background-color: var(--color-white);
+  color: var(--color-slate-800);
+  box-shadow: 0 3.5px 0 var(--home-card-shadow);
+  transition: background-color 0.2s ease;
+}
+
+.home-cta-secondary:hover:not(:disabled) {
+  background-color: var(--color-slate-50);
+}
+
+.home-timeline-card {
+  border-radius: 22px;
+  border: 2.2px solid var(--home-ink-border);
+  background-color: var(--color-white);
+  box-shadow: 0 4px 0 var(--home-card-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-desk-canvas,
+  .home-desk-canvas *,
+  .home-desk-canvas *::before,
+  .home-desk-canvas *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
