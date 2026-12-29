@@ -177,11 +177,13 @@ header [data-testid="mode-switcher"] button {
   pointer-events: none;
   z-index: 0;
   opacity: 1;
-  transition: opacity 0.38s ease;
+  visibility: visible;
+  transition: opacity 0.38s ease, visibility 0.38s ease;
 }
 
 .home-desk-dots.is-calm-hidden {
   opacity: 0;
+  visibility: hidden;
 }
 
 /* Smooth focus-calm fade out while strictly preserving layout footprint */

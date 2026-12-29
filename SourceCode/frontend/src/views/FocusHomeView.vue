@@ -82,7 +82,7 @@ const phaseBadge = computed(() => {
     case 'running':
       return {
         text: '专注计时中',
-        cls: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+        cls: 'bg-emerald-100 text-emerald-900 border-emerald-200',
       }
     case 'paused':
       return {
@@ -101,7 +101,7 @@ const phaseBadge = computed(() => {
     case 'exercising':
       return {
         text: '微运动跟练中',
-        cls: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+        cls: 'bg-emerald-100 text-emerald-900 border-emerald-200',
       }
     default:
       return {
