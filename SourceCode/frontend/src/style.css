@@ -448,8 +448,490 @@ header [data-testid="mode-switcher"] button {
   .home-desk-canvas,
   .home-desk-canvas *,
   .home-desk-canvas *::before,
-  .home-desk-canvas *::after {
+  .home-desk-canvas *::after,
+  .micro-desk-canvas,
+  .micro-desk-canvas *,
+  .micro-desk-canvas *::before,
+  .micro-desk-canvas *::after {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Micro-Exercise A-Edition: Six-Card Sticker Grid & Calm Centered Practice */
+.micro-desk-canvas {
+  --home-canvas-bg: color-mix(in srgb, var(--surface, #f4f7f6) 55%, #fffcf4 45%);
+  --home-dot-color: rgba(53, 59, 69, 0.14);
+  --home-ink-border: #353b45;
+  --home-ink-border-soft: rgba(53, 59, 69, 0.28);
+  --home-ink-shadow: rgba(53, 59, 69, 0.14);
+  --home-card-shadow: rgba(53, 59, 69, 0.08);
+  --sw-sticker-ink: #353b45;
+  --sw-sticker-fill: #ffffff;
+  --sw-sticker-accent: var(--brand);
+  --sw-sticker-warn: #b84a20;
+  --sw-sticker-guide: rgba(53, 59, 69, 0.34);
+  --sw-sticker-shadow: drop-shadow(0 4px 0 rgba(53, 59, 69, 0.07));
+  --micro-expand-bg: #fff3e6;
+  --micro-expand-text: #7c3111;
+  --micro-expand-border: #e7b58a;
+  --micro-warn-bg: #fff3eb;
+  --micro-warn-text: #8c3413;
+  --micro-warn-border: #d97a4f;
+  --micro-pause-bg: #fef3c7;
+  --micro-pause-text: #78350f;
+  --micro-pause-border: #d99b38;
+  --micro-overlay-bg: rgba(15, 23, 42, 0.34);
+
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  border: 2px solid var(--home-ink-border-soft);
+  background-color: var(--home-canvas-bg);
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04);
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+
+.micro-desk-canvas.is-practice-calm {
+  background-color: var(--home-canvas-bg);
+}
+
+.micro-filter-pill {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 2px solid var(--home-ink-border-soft);
+  background-color: var(--color-white);
+  color: var(--color-slate-800);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 var(--home-card-shadow);
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.micro-filter-pill:hover:not(.is-active) {
+  border-color: var(--home-ink-border);
+  background-color: var(--color-slate-50);
+}
+
+.micro-filter-pill.is-active {
+  border-color: var(--home-ink-border);
+  background-color: var(--brand);
+  color: #ffffff;
+  box-shadow: 0 2.5px 0 var(--home-ink-shadow);
+}
+
+.micro-pill-btn {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 999px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.micro-pill-btn--outline {
+  border: 2px solid var(--home-ink-border-soft);
+  background-color: var(--color-white);
+  color: var(--color-slate-800);
+  box-shadow: 0 2px 0 var(--home-card-shadow);
+}
+
+.micro-pill-btn--outline:hover:not(:disabled) {
+  border-color: var(--home-ink-border);
+  background-color: var(--color-slate-50);
+}
+
+.micro-pill-btn--outline.is-active-manage {
+  border-color: var(--micro-pause-border);
+  background-color: var(--micro-pause-bg);
+  color: var(--micro-pause-text);
+}
+
+.micro-pill-btn--tinted {
+  border: 2px solid var(--color-emerald-200);
+  background-color: var(--color-emerald-50);
+  color: var(--color-emerald-900);
+  box-shadow: 0 2px 0 var(--home-card-shadow);
+}
+
+.micro-pill-btn--tinted:hover:not(:disabled) {
+  border-color: var(--home-ink-border);
+  background-color: var(--color-emerald-100);
+}
+
+.micro-sticker-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-radius: 22px;
+  border: 2px solid var(--home-ink-border-soft);
+  background-color: var(--color-white);
+  padding: 15px 16px 16px;
+  box-shadow: 0 4px 0 var(--home-card-shadow);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease;
+}
+
+.micro-sticker-card:hover {
+  border-color: var(--home-ink-border);
+  box-shadow: 0 5px 0 var(--home-ink-shadow);
+}
+
+.micro-sticker-card.is-featured {
+  border-color: var(--brand);
+  box-shadow: 0 4px 0 var(--home-ink-shadow);
+}
+
+.micro-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.micro-cat-pill--cervical {
+  background-color: #dcf3e9;
+  color: #134e3a;
+}
+
+.micro-cat-pill--shoulder {
+  background-color: #fde8df;
+  color: #7c2d12;
+}
+
+.micro-cat-pill--eye {
+  background-color: #dfeffd;
+  color: #1e3a8a;
+}
+
+.micro-cat-pill--wrist {
+  background-color: #fbf0d3;
+  color: #6b4407;
+}
+
+.micro-cat-pill--ankle {
+  background-color: #ede6fc;
+  color: #4c1d95;
+}
+
+.micro-cat-pill--breathing {
+  background-color: #dff4f1;
+  color: #115e59;
+}
+
+.micro-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background-color: var(--color-slate-100);
+  color: var(--color-slate-800);
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-posture-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1.5px solid var(--home-ink-border-soft);
+  background-color: var(--color-white);
+  color: var(--color-slate-800);
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.micro-posture-pill.is-expand {
+  border-color: var(--micro-expand-border);
+  background-color: var(--micro-expand-bg);
+  color: var(--micro-expand-text);
+}
+
+.micro-card-cta {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 999px;
+  padding: 0 16px;
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, filter 0.18s ease;
+}
+
+.micro-card-cta.is-primary {
+  border: 2px solid var(--home-ink-border);
+  background-color: var(--brand);
+  color: #ffffff;
+  box-shadow: 0 3px 0 var(--home-ink-shadow);
+}
+
+.micro-card-cta.is-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.micro-card-cta.is-tinted {
+  border: 1.8px solid var(--color-emerald-200);
+  background-color: var(--color-emerald-50);
+  color: var(--color-emerald-900);
+}
+
+.micro-card-cta.is-tinted:hover:not(:disabled) {
+  border-color: var(--home-ink-border);
+  background-color: var(--brand);
+  color: #ffffff;
+}
+
+.micro-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 999px;
+  border: 1.8px solid var(--home-ink-border-soft);
+  background-color: var(--color-white);
+  color: var(--color-slate-700);
+  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+
+.micro-icon-btn:hover {
+  border-color: var(--brand);
+  color: var(--brand-text);
+}
+
+.micro-icon-btn--danger:hover {
+  border-color: #e11d48;
+  background-color: #fff1f2;
+  color: #be123c;
+}
+
+/* Exist-Style Exercise Pose Illustrations */
+.micro-pose-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  width: 100%;
+}
+
+.micro-pose-figure--card .micro-pose-svg {
+  height: 98px;
+  width: auto;
+  max-width: 184px;
+  filter: var(--sw-sticker-shadow);
+}
+
+.micro-pose-figure--practice .micro-pose-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.micro-pose-figure--practice .micro-pose-svg {
+  height: 144px;
+  width: auto;
+  max-width: 230px;
+  filter: var(--sw-sticker-shadow);
+}
+
+@media (min-width: 640px) {
+  .micro-pose-figure--practice .micro-pose-svg {
+    height: 204px;
+    max-width: 312px;
+  }
+}
+
+.micro-pose-guide-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-slate-700);
+  margin-bottom: 2px;
+}
+
+.micro-pose-callout {
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.micro-pose-callout--accent {
+  border: 1.6px solid var(--brand);
+  background-color: var(--color-emerald-50);
+  color: var(--color-emerald-900);
+}
+
+.micro-pose-callout--warn {
+  border: 1.6px solid var(--micro-warn-border);
+  background-color: var(--micro-warn-bg);
+  color: var(--micro-warn-text);
+}
+
+/* Practice Step Pills, Status, Cue Box & Review Overlay */
+.micro-step-scroll {
+  scrollbar-width: none;
+}
+
+.micro-step-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.micro-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 999px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.micro-step-pill.is-active {
+  border: 2px solid var(--home-ink-border);
+  background-color: var(--brand);
+  color: #ffffff;
+  box-shadow: 0 2.5px 0 var(--home-ink-shadow);
+}
+
+.micro-step-pill.is-done {
+  border: 1.8px solid var(--color-emerald-200);
+  background-color: var(--color-emerald-100);
+  color: var(--color-emerald-900);
+}
+
+.micro-step-pill.is-upcoming {
+  border: 1.6px solid var(--home-ink-border-soft);
+  background-color: var(--color-white);
+  color: var(--color-slate-700);
+}
+
+.micro-step-pill.is-reviewing {
+  outline: 2.5px solid var(--color-amber-500);
+  outline-offset: 1px;
+}
+
+.micro-step-dur {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.94;
+}
+
+.micro-status-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-emerald-200);
+  background-color: var(--color-emerald-100);
+  color: var(--color-emerald-900);
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.micro-status-pill.is-paused {
+  border-color: var(--micro-pause-border);
+  background-color: var(--micro-pause-bg);
+  color: var(--micro-pause-text);
+}
+
+.micro-status-pill.is-done {
+  border-color: var(--home-ink-border);
+  background-color: var(--brand);
+  color: #ffffff;
+}
+
+.micro-status-pill.is-review {
+  border-color: var(--micro-warn-border);
+  background-color: var(--micro-warn-bg);
+  color: var(--micro-warn-text);
+}
+
+.micro-cue-box {
+  border-radius: 18px;
+  border: 1.8px solid var(--home-ink-border-soft);
+  background-color: var(--color-white);
+  box-shadow: 0 2.5px 0 var(--home-card-shadow);
+}
+
+.micro-cue-step-tag {
+  color: var(--color-emerald-800);
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-return-live-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background-color: var(--brand);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.micro-review-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--micro-overlay-bg);
+  border-radius: 26px;
+  padding: 12px;
+}
+
+.micro-review-card {
+  width: 100%;
+  max-width: 560px;
+  border-radius: 22px;
+  border: 2px solid var(--home-ink-border);
+  background-color: var(--color-white);
+  padding: 16px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.24);
+}
+
+.micro-review-item {
+  border-radius: 16px;
+  border: 1.8px solid var(--home-ink-border-soft);
+  background-color: var(--color-slate-50);
+  padding: 10px 14px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.micro-review-item.is-current {
+  border-color: var(--brand);
+  background-color: var(--color-emerald-50);
+}
+
+.micro-review-item.is-selected {
+  box-shadow: 0 0 0 2px var(--brand);
 }

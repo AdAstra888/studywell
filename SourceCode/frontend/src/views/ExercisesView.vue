@@ -1,50 +1,69 @@
 <script setup lang="ts">
-import ExercisePose from '@/components/ExercisePose.vue'
 import { computed, ref } from 'vue'
-import { poses } from '@/data/poses'
 import { useRouter } from 'vue-router'
 import {
-  PlayCircle,
+  Play,
   Plus,
   Pencil,
   Trash2,
   RotateCcw,
   SlidersHorizontal,
-  Clock,
-  MapPin,
   Shield,
 } from 'lucide-vue-next'
-import type { ExerciseCategory, ExerciseItem } from '@/types/studywell'
-import { EXERCISE_CATEGORY_LABELS } from '@/types/studywell'
-import { CATEGORY_STYLE_META, useStudyWellStore } from '@/store/studywellStore'
-import { useToast } from '@/composables/useToast'
+import ExercisePose from '@/components/ExercisePose.vue'
+import ExercisePracticeStage from '@/components/ExercisePracticeStage.vue'
 import ExerciseEditorModal from '@/components/ExerciseEditorModal.vue'
+import { getPoseMeta, isQuietExercise } from '@/data/poses'
+import type { ExerciseItem } from '@/types/studywell'
+import { useStudyWellStore } from '@/store/studywellStore'
+import { useToast } from '@/composables/useToast'
 
 const router = useRouter()
 const store = useStudyWellStore()
 const { showToast } = useToast()
 
-const quietOnly = ref(false)
-const activeCategory = ref<'all' | ExerciseCategory>('all')
+type FilterMode = 'all' | 'quiet'
+
+const filterMode = ref<FilterMode>('all')
 const managePreviewOpen = ref(false)
 const editorOpen = ref(false)
 const editingExercise = ref<ExerciseItem | null>(null)
 
-const categoryTabs: { key: 'all' | ExerciseCategory; label: string }[] = [
-  { key: 'all', label: '全部动作' },
-  { key: 'cervical', label: EXERCISE_CATEGORY_LABELS.cervical },
-  { key: 'eye', label: EXERCISE_CATEGORY_LABELS.eye },
-  { key: 'shoulder', label: EXERCISE_CATEGORY_LABELS.shoulder },
-  { key: 'wrist', label: EXERCISE_CATEGORY_LABELS.wrist },
-  { key: 'ankle', label: EXERCISE_CATEGORY_LABELS.ankle },
-  { key: 'breathing', label: EXERCISE_CATEGORY_LABELS.breathing },
-]
+const isPracticing = computed(
+  () => store.phase.value === 'exercising' && Boolean(store.activeExerciseSession.value)
+)
+
+const totalExerciseCount = computed(() => store.exercises.value.length)
+
+const quietExerciseCount = computed(
+  () => store.exercises.value.filter((item) => isQuietExercise(item)).length
+)
 
 const filteredExercises = computed(() => {
-  return store.exercises.value.filter(item =>
-    (activeCategory.value === 'all' || item.category === activeCategory.value) &&
-    (!quietOnly.value || poses[item.id]?.quiet)
+  if (filterMode.value === 'quiet') {
+    return store.exercises.value.filter((item) => isQuietExercise(item))
+  }
+  return store.exercises.value
+})
+
+const durationSummaryLabel = computed(() => {
+  const list = store.exercises.value
+  if (list.length === 0) return ''
+  const durations = list.map((item) =>
+    store.isDemoMode.value ? item.demoDurationSeconds : item.durationSeconds
   )
+  const minSec = Math.min(...durations)
+  const maxSec = Math.max(...durations)
+  if (store.isDemoMode.value) {
+    return minSec === maxSec ? `演示 ${minSec} 秒` : `演示 ${minSec}–${maxSec} 秒`
+  }
+  return minSec === maxSec ? `时长 ${minSec} 秒` : `时长 ${minSec}–${maxSec} 秒`
+})
+
+const recommendedExerciseId = computed(() => {
+  const list = filteredExercises.value
+  if (list.length === 0) return ''
+  return list[0].id
 })
 
 const openCreateExercise = () => {
@@ -66,61 +85,120 @@ const handleRestoreDefaults = () => {
   store.restoreDefaultExercises()
   showToast('已恢复 6 条默认内置微运动动作库', 'success')
 }
+
+const handleStartPractice = (item: ExerciseItem) => {
+  if (store.phase.value !== 'idle') {
+    showToast('当前有进行中的计时或提醒，请先处理后再开始微运动跟练', 'info')
+    return
+  }
+  store.startQuickExercise(item)
+}
 </script>
 
 <template>
-  <div class="space-y-5">
-    <!-- Header & Filter Bar -->
-    <section class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 class="text-lg font-bold text-slate-900 sm:text-xl">微运动动作库与跟练指导</h1>
-          <p class="mt-0.5 text-xs text-slate-500">
-            内置 6 条自习室/宿舍静默微运动动作，点击即可进入倒计时引导并手动确认打卡
-          </p>
+  <section
+    data-testid="micro-desk-canvas"
+    class="micro-desk-canvas px-4 py-4 sm:px-6 sm:py-5"
+    :class="{ 'is-practice-calm': isPracticing }"
+  >
+    <!-- Warm dotted desk paper layer (fades out cleanly in calm practice mode) -->
+    <div
+      data-testid="micro-desk-dots"
+      class="home-desk-dots"
+      :class="{ 'is-calm-hidden': isPracticing }"
+      aria-hidden="true"
+    ></div>
+
+    <!-- A-Edition Calm Centered Large-Graphic Practice Stage -->
+    <ExercisePracticeStage v-if="isPracticing" />
+
+    <!-- A-Edition Six-Card Sticker Grid Selection View -->
+    <div v-else class="relative z-10 space-y-4">
+      <!-- Top Toolbar -->
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+            微运动动作库
+          </h1>
+          <span
+            v-if="durationSummaryLabel"
+            data-testid="micro-duration-range"
+            class="micro-meta-pill"
+          >
+            {{ durationSummaryLabel }}
+          </span>
         </div>
 
-        <button
-          v-if="store.backendAvailable.value && store.isAdmin.value"
-          type="button"
-          data-testid="goto-admin-exercises"
-          class="flex items-center gap-1.5 rounded-2xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
-          @click="router.push('/admin')"
-        >
-          <Shield class="h-3.5 w-3.5" />
-          前往管理后台维护动作库
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Strictly Mutually Exclusive Radio Filter -->
+          <div
+            role="radiogroup"
+            aria-label="动作静默筛选"
+            data-testid="micro-filter-radiogroup"
+            class="micro-filter-group flex items-center gap-1.5"
+          >
+            <button
+              type="button"
+              role="radio"
+              data-testid="filter-all"
+              :aria-checked="filterMode === 'all'"
+              class="micro-filter-pill"
+              :class="{ 'is-active': filterMode === 'all' }"
+              @click="filterMode = 'all'"
+            >
+              全部 ({{ totalExerciseCount }})
+            </button>
+            <button
+              type="button"
+              role="radio"
+              data-testid="filter-quiet"
+              :aria-checked="filterMode === 'quiet'"
+              class="micro-filter-pill"
+              :class="{ 'is-active': filterMode === 'quiet' }"
+              @click="filterMode = 'quiet'"
+            >
+              仅看安静坐姿 ({{ quietExerciseCount }})
+            </button>
+          </div>
 
-        <button
-          v-else
-          type="button"
-          data-testid="toggle-manage-preview"
-          class="flex items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-semibold transition"
-          :class="
-            managePreviewOpen
-              ? 'border-amber-400 bg-amber-50 text-amber-900'
-              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-          "
-          @click="managePreviewOpen = !managePreviewOpen"
-        >
-          <SlidersHorizontal class="h-3.5 w-3.5" />
-          {{ managePreviewOpen ? '收起管理预览' : '管理预览（本地示例）' }}
-        </button>
-      </div>
+          <button
+            v-if="store.backendAvailable.value && store.isAdmin.value"
+            type="button"
+            data-testid="goto-admin-exercises"
+            class="micro-pill-btn micro-pill-btn--tinted inline-flex items-center gap-1.5 px-3 text-xs font-bold"
+            @click="router.push('/admin')"
+          >
+            <Shield class="h-3.5 w-3.5 shrink-0" />
+            <span>管理后台</span>
+          </button>
 
-      <!-- Management Preview Bar -->
+          <button
+            v-else
+            type="button"
+            data-testid="toggle-manage-preview"
+            class="micro-pill-btn micro-pill-btn--outline inline-flex items-center gap-1.5 px-3 text-xs font-bold"
+            :class="{ 'is-active-manage': managePreviewOpen }"
+            @click="managePreviewOpen = !managePreviewOpen"
+          >
+            <SlidersHorizontal class="h-3.5 w-3.5 shrink-0" />
+            <span>{{ managePreviewOpen ? '收起管理' : '管理预览' }}</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Management Preview Panel (preserved intact for local CRUD preview) -->
       <div
         v-if="managePreviewOpen"
         data-testid="manage-preview-panel"
-        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3"
       >
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+            <span class="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white">
               管理预览（本地示例）
             </span>
             <span class="text-xs font-medium text-amber-950">
-              本面板所有新增、编辑、删除与恢复按钮均真实生效并即时保存，仅作用于当前浏览器本地
+              新增、编辑、删除与恢复仅作用于当前浏览器本地预览
             </span>
           </div>
         </div>
@@ -128,167 +206,165 @@ const handleRestoreDefaults = () => {
           <button
             type="button"
             data-testid="btn-add-exercise"
-            class="flex items-center gap-1.5 rounded-xl bg-[#2e7d63] px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800"
+            class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#2e7d63] px-4 text-xs font-bold text-white transition hover:bg-emerald-800"
             @click="openCreateExercise"
           >
             <Plus class="h-3.5 w-3.5" />
-            新增微运动
+            <span>新增微运动</span>
           </button>
           <button
             type="button"
             data-testid="btn-restore-default-exercises"
-            class="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-medium text-amber-900 transition hover:bg-amber-100"
+            class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-amber-300 bg-white px-4 text-xs font-bold text-amber-900 transition hover:bg-amber-100"
             @click="handleRestoreDefaults"
           >
             <RotateCcw class="h-3.5 w-3.5" />
+            <span>恢复默认动作库</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quiet Filter Subtle Status Line -->
+      <p
+        v-if="filterMode === 'quiet'"
+        data-testid="quiet-filter-hint"
+        class="text-xs font-medium text-slate-600"
+      >
+        当前仅显示安静坐姿动作（共 {{ filteredExercises.length }} 项），已排除含轻度展臂与轻拍的肩背拉伸。
+      </p>
+
+      <!-- Six-Card Sticker Grid (3x2 on desktop, 2-col on tablet, 1-col on mobile) -->
+      <div
+        v-if="filteredExercises.length > 0"
+        data-testid="micro-cards-grid"
+        class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      >
+        <article
+          v-for="item in filteredExercises"
+          :key="item.id"
+          data-testid="exercise-card"
+          :data-exercise-id="item.id"
+          :data-quiet="isQuietExercise(item) ? 'true' : 'false'"
+          class="micro-sticker-card"
+          :class="{ 'is-featured': item.id === recommendedExerciseId }"
+        >
+          <!-- Card Header: Category + Real Duration + Quiet/Arm-lift Badge -->
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span
+                class="micro-cat-pill"
+                :class="`micro-cat-pill--${item.category}`"
+              >
+                {{ getPoseMeta(item).shortCategoryLabel }}
+              </span>
+              <span
+                data-testid="card-duration-pill"
+                class="micro-meta-pill"
+              >
+                <template v-if="store.isDemoMode.value">
+                  演示 {{ item.demoDurationSeconds }}秒 · 原{{ item.durationSeconds }}秒
+                </template>
+                <template v-else>
+                  {{ item.durationSeconds }}秒
+                </template>
+              </span>
+            </div>
+
+            <span
+              class="micro-posture-pill shrink-0"
+              :class="{ 'is-expand': !isQuietExercise(item) }"
+            >
+              {{ getPoseMeta(item).postureBadge }}
+            </span>
+          </div>
+
+          <!-- Centered Exist-Style Vector Sticker -->
+          <div class="my-2 flex flex-1 items-center justify-center">
+            <ExercisePose :id="item.id" :category="item.category" variant="card" />
+          </div>
+
+          <!-- Title & Concise Cue -->
+          <div class="text-center">
+            <div class="flex items-center justify-center gap-1.5">
+              <h2 class="text-base font-extrabold tracking-tight text-slate-900">
+                {{ item.title }}
+              </h2>
+              <span
+                v-if="!item.isBuiltIn"
+                class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-900"
+              >
+                本地新增
+              </span>
+            </div>
+            <p class="mt-1 line-clamp-2 text-xs leading-relaxed font-medium text-slate-600">
+              {{ getPoseMeta(item).cardCue }}
+            </p>
+          </div>
+
+          <!-- Card Footer CTA -->
+          <div class="mt-3.5 flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="btn-start-exercise-card"
+              :data-exercise-id="item.id"
+              :disabled="store.phase.value !== 'idle'"
+              class="micro-card-cta flex flex-1 items-center justify-center gap-1.5"
+              :class="item.id === recommendedExerciseId ? 'is-primary' : 'is-tinted'"
+              @click="handleStartPractice(item)"
+            >
+              <Play class="h-3.5 w-3.5 shrink-0 fill-current" />
+              <span>开始跟练</span>
+            </button>
+
+            <template v-if="managePreviewOpen">
+              <button
+                type="button"
+                data-testid="btn-edit-exercise-card"
+                class="micro-icon-btn"
+                aria-label="编辑动作"
+                @click="openEditExercise(item)"
+              >
+                <Pencil class="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                data-testid="btn-delete-exercise-card"
+                class="micro-icon-btn micro-icon-btn--danger"
+                aria-label="删除动作"
+                @click="handleDeleteExercise(item)"
+              >
+                <Trash2 class="h-4 w-4" />
+              </button>
+            </template>
+          </div>
+        </article>
+      </div>
+
+      <!-- Empty State -->
+      <div
+        v-else
+        class="rounded-3xl border-2 border-dashed border-slate-300 bg-white p-10 text-center"
+      >
+        <p class="text-sm font-bold text-slate-800">当前筛选下暂无微运动动作</p>
+        <p class="mt-1 text-xs text-slate-600">可切换至「全部」或恢复默认内置动作库</p>
+        <div class="mt-4 flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            class="micro-pill-btn micro-pill-btn--tinted px-4 text-xs font-bold"
+            @click="filterMode = 'all'"
+          >
+            查看全部动作
+          </button>
+          <button
+            type="button"
+            class="micro-pill-btn micro-pill-btn--outline px-4 text-xs font-bold"
+            @click="handleRestoreDefaults"
+          >
             恢复默认动作库
           </button>
         </div>
       </div>
-
-      <!-- Category Filter Pills -->
-      <div class="mt-4 flex flex-wrap gap-2">
-        <button
-          v-for="tab in categoryTabs"
-          :key="tab.key"
-          type="button"
-          class="rounded-xl border px-3 py-1.5 text-xs font-medium transition"
-          :class="
-            activeCategory === tab.key
-              ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
-              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-          "
-          @click="activeCategory = tab.key"
-        >
-          {{ tab.label }}
-        </button>
-        <button type="button" data-testid="quiet-only" :aria-pressed="quietOnly"
-          class="rounded-xl border border-emerald-500 px-3 py-2 text-xs font-semibold"
-          :class="quietOnly ? 'bg-[#2e7d63] text-white' : 'text-emerald-800'"
-          @click="quietOnly = !quietOnly">{{ quietOnly ? '✓ ' : '' }}安静坐姿</button>
-      </div>
-    </section>
-
-    <p v-if="quietOnly" class="text-sm text-slate-600">仅显示已标注的无声坐姿动作，排除含轻拍的动作。共 {{ filteredExercises.length }} 项。</p>
-    <!-- Exercise Cards Grid -->
-    <section
-      v-if="filteredExercises.length > 0"
-      class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
-    >
-      <article
-        v-for="item in filteredExercises"
-        :key="item.id"
-        data-testid="exercise-card"
-        class="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs transition hover:border-emerald-200 hover:shadow-sm"
-      >
-        <div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span
-              class="rounded-full border px-2.5 py-0.5 text-xs font-medium"
-              :class="[
-                CATEGORY_STYLE_META[item.category].bgClass,
-                CATEGORY_STYLE_META[item.category].textClass,
-              ]"
-            >
-              {{ CATEGORY_STYLE_META[item.category].label }}
-            </span>
-            <span class="flex items-center gap-1 text-xs font-medium text-slate-500">
-              <Clock class="h-3.5 w-3.5" />
-              <template v-if="store.isDemoMode.value">
-                演示 {{ item.demoDurationSeconds }} 秒（原 {{ item.durationSeconds }} 秒）
-              </template>
-              <template v-else>
-                {{ item.durationSeconds }} 秒
-              </template>
-            </span>
-          </div>
-
-          <div class="mt-3 flex items-center gap-2">
-            <h2 class="text-base font-bold text-slate-900">{{ item.title }}</h2>
-            <span
-              v-if="!item.isBuiltIn"
-              class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
-            >
-              本地新增
-            </span>
-          </div>
-
-          <ExercisePose :id="item.id" />
-          <p class="mt-1 text-xs leading-relaxed text-slate-600">{{ item.benefit }}</p>
-
-          <p class="mt-2.5 flex items-start gap-1.5 rounded-xl bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-500">
-            <MapPin class="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
-            <span>{{ item.sceneTip }}</span>
-          </p>
-
-          <ol class="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-600">
-            <li v-for="(step, idx) in item.steps" :key="idx" class="flex gap-1.5">
-              <span class="font-semibold text-emerald-700">{{ idx + 1 }}.</span>
-              <span>{{ step }}</span>
-            </li>
-          </ol>
-        </div>
-
-        <div class="mt-4 flex items-center gap-2 pt-2">
-          <button
-            type="button"
-            data-testid="btn-start-exercise-card"
-            class="flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#2e7d63] px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-800"
-            :disabled="store.phase.value !== 'idle'"
-            @click="store.startQuickExercise(item)"
-          >
-            <PlayCircle class="h-4 w-4" />
-            开始跟练
-          </button>
-
-          <template v-if="managePreviewOpen">
-            <button
-              type="button"
-              data-testid="btn-edit-exercise-card"
-              class="rounded-2xl border border-slate-200 bg-white p-2.5 text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700"
-              aria-label="编辑动作"
-              @click="openEditExercise(item)"
-            >
-              <Pencil class="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              data-testid="btn-delete-exercise-card"
-              class="rounded-2xl border border-slate-200 bg-white p-2.5 text-slate-600 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
-              aria-label="删除动作"
-              @click="handleDeleteExercise(item)"
-            >
-              <Trash2 class="h-4 w-4" />
-            </button>
-          </template>
-        </div>
-      </article>
-    </section>
-
-    <!-- Empty State -->
-    <section
-      v-else
-      class="rounded-3xl border border-dashed border-slate-200 bg-white p-10 text-center"
-    >
-      <p class="text-sm font-semibold text-slate-700">当前分类下暂无微运动动作</p>
-      <p class="mt-1 text-xs text-slate-500">请切换部位分类或取消安静坐姿筛选</p>
-      <div class="mt-4 flex justify-center gap-2">
-        <button
-          type="button"
-          class="rounded-xl bg-[#2e7d63] px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-          @click="openCreateExercise"
-        >
-          新增动作
-        </button>
-        <button
-          type="button"
-          class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
-          @click="handleRestoreDefaults"
-        >
-          恢复默认动作库
-        </button>
-      </div>
-    </section>
+    </div>
 
     <ExerciseEditorModal
       :open="editorOpen"
@@ -296,5 +372,5 @@ const handleRestoreDefaults = () => {
       @close="editorOpen = false"
       @saved="(msg) => showToast(msg, 'success')"
     />
-  </div>
+  </section>
 </template>
