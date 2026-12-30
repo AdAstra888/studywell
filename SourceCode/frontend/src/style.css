@@ -1135,6 +1135,23 @@ header [data-testid="mode-switcher"] button {
     min-width: 44px;
     padding: 0 12px;
   }
+
+  /* Compact mobile vertical rhythm when Demo banner and/or Review return button are active */
+  .micro-practice-stage[data-demo="true"] .micro-pose-guide-label,
+  .micro-practice-stage[data-reviewing="true"] .micro-pose-guide-label {
+    display: none;
+  }
+
+  .micro-practice-stage[data-demo="true"] .micro-pose-figure--practice .micro-pose-svg,
+  .micro-practice-stage[data-reviewing="true"] .micro-pose-figure--practice .micro-pose-svg {
+    height: 112px;
+    max-width: 184px;
+  }
+
+  .micro-practice-stage[data-demo="true"][data-reviewing="true"] .micro-pose-figure--practice .micro-pose-svg {
+    height: 102px;
+    max-width: 168px;
+  }
 }
 
 @media (max-width: 375px) {
@@ -1144,8 +1161,19 @@ header [data-testid="mode-switcher"] button {
   }
 
   .micro-pose-figure--practice .micro-pose-svg {
-    height: 128px;
-    max-width: 204px;
+    height: 124px;
+    max-width: 200px;
+  }
+
+  .micro-practice-stage[data-demo="true"] .micro-pose-figure--practice .micro-pose-svg,
+  .micro-practice-stage[data-reviewing="true"] .micro-pose-figure--practice .micro-pose-svg {
+    height: 102px;
+    max-width: 168px;
+  }
+
+  .micro-practice-stage[data-demo="true"][data-reviewing="true"] .micro-pose-figure--practice .micro-pose-svg {
+    height: 92px;
+    max-width: 156px;
   }
 
   .micro-demo-preview-pill {

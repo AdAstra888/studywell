@@ -184,6 +184,8 @@ const handleExitPractice = () => {
     :data-exercise-id="session.exercise.id"
     :data-paused="session.paused ? 'true' : 'false'"
     :data-done="countdownDone ? 'true' : 'false'"
+    :data-demo="store.isDemoMode.value ? 'true' : 'false'"
+    :data-reviewing="isReviewingOtherStep ? 'true' : 'false'"
   >
     <!-- Serene Top Practice Bar: Light Exit | Lightweight Exercise Title + Soft Meta | Step Pills (desktop) -->
     <div class="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
