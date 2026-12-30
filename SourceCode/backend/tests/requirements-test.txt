@@ -1,0 +1,6 @@
+# StudyWell（学憩）第二阶段独立测试依赖（仅测试使用，不修改实现依赖）
+# 第一阶段 SQLite 数据层验收测试只依赖 pytest 与 Python 标准库 sqlite3。
+# 第二阶段真实 HTTP 接口验收测试通过 httpx 访问真实 uvicorn 服务与临时 SQLite。
+# 实测环境：Python 3.14.2 + pytest 9.2.0；pytest 8.x 及以上版本应同样可用。
+pytest>=8.0
+httpx>=0.27

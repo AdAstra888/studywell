@@ -54,6 +54,30 @@ export const EXERCISE_CATEGORY_LABELS: Record<ExerciseCategory, string> = {
   breathing: '呼吸调节',
 };
 
+/** 用户角色 */
+export type UserRole = 'student' | 'admin';
+
+/** 已认证用户信息（不含密码哈希） */
+export interface AuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuthResponse {
+  user: AuthUser;
+  token: string;
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+}
+
 /** 用户表 user */
 export interface User {
   id: string;

@@ -11,6 +11,8 @@ import {
   SkipForward,
   Clock3,
   BarChart3,
+  AlertTriangle,
+  X,
 } from 'lucide-vue-next'
 import {
   REMINDER_ACTION_LABELS,
@@ -24,6 +26,7 @@ import {
   useStudyWellStore,
 } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
+import { resolvedAppearance } from '@/utils/appearance'
 import EChartBox from '@/components/EChartBox.vue'
 import ActivityEditorModal from '@/components/ActivityEditorModal.vue'
 
@@ -33,13 +36,49 @@ const { showToast } = useToast()
 const activeListTab = ref<'activities' | 'sessions' | 'reminders'>('activities')
 const editorOpen = ref(false)
 const editingRecord = ref<ActivityRecord | null>(null)
+const confirmActionType = ref<'clear' | 'reset' | null>(null)
+const confirmSubmitting = ref(false)
 
-// roundNo belongs to one session. Derive a separate ordinal from the recorded
-// sessions so old logs, seeded data and snoozed attempts share the same labels.
+// Derive stable chronological focus ordinals (#1..#N) so session rows and reminder logs stay aligned
 const sessionNumbers = computed(() => {
-  const chronological = [...store.sessions.value].reverse()
-    .sort((a, b) => Date.parse(a.startedAt ?? a.createdAt) - Date.parse(b.startedAt ?? b.createdAt))
+  const chronological = [...store.sessions.value]
+    .reverse()
+    .sort(
+      (a, b) =>
+        Date.parse(a.startedAt ?? a.createdAt) - Date.parse(b.startedAt ?? b.createdAt)
+    )
   return new Map(chronological.map((s, index) => [s.id, index + 1]))
+})
+
+const confirmModalMeta = computed(() => {
+  if (confirmActionType.value === 'clear') {
+    if (store.isDemoMode.value) {
+      return {
+        title: '确认清空示例数据？',
+        description:
+          '将清空当前演示模式下的专注会话、提醒日志、微运动记录与反馈，刷新页面也会保持空白；正常模式记录与内置动作库不受影响。',
+        confirmLabel: '确认清空',
+        tone: 'danger' as const,
+      }
+    }
+    return {
+      title: '确认清空正常记录？',
+      description:
+        '将清空当前账号在正常模式下的专注会话、提醒日志、微运动记录与反馈；演示示例数据与内置动作库不受影响。',
+      confirmLabel: '确认清空',
+      tone: 'danger' as const,
+    }
+  }
+  if (confirmActionType.value === 'reset') {
+    return {
+      title: '确认重置示例数据？',
+      description:
+        '将恢复演示模式的近 7 日默认示例数据（达标率 66.7% 基准），你的正常模式个人记录不受影响。',
+      confirmLabel: '确认重置',
+      tone: 'warning' as const,
+    }
+  }
+  return null
 })
 
 const hasTrendData = computed(() => store.overallSummary.value.hasAny7dData)
@@ -47,13 +86,17 @@ const hasCompletedDistribution = computed(() => store.categoryDistribution.value
 
 const trendOption = computed<EChartsOption>(() => {
   const days = store.dailyStats7d.value
+  const t = resolvedAppearance.value
   return {
     tooltip: {
       trigger: 'axis',
+      backgroundColor: t.cardHex,
+      borderColor: t.slate200Hex,
+      textStyle: { color: t.chartLabelTextHex },
     },
     legend: {
       bottom: 0,
-      textStyle: { color: '#475569', fontSize: 12 },
+      textStyle: { color: t.chartLegendTextHex, fontSize: 12 },
     },
     grid: {
       top: 28,
@@ -64,25 +107,25 @@ const trendOption = computed<EChartsOption>(() => {
     xAxis: {
       type: 'category',
       data: days.map((d) => d.date.slice(5)),
-      axisLine: { lineStyle: { color: '#cbd5e1' } },
-      axisLabel: { color: '#64748b', fontSize: 11 },
+      axisLine: { lineStyle: { color: t.chartAxisLineHex } },
+      axisLabel: { color: t.chartAxisTextHex, fontSize: 11 },
     },
     yAxis: [
       {
         type: 'value',
         name: '专注(分)',
         minInterval: 10,
-        nameTextStyle: { color: '#64748b', fontSize: 11 },
-        splitLine: { lineStyle: { color: '#f1f5f9' } },
-        axisLabel: { color: '#64748b', fontSize: 11 },
+        nameTextStyle: { color: t.chartAxisTextHex, fontSize: 11 },
+        splitLine: { lineStyle: { color: t.chartSplitLineHex } },
+        axisLabel: { color: t.chartAxisTextHex, fontSize: 11 },
       },
       {
         type: 'value',
         name: '次数',
         minInterval: 1,
-        nameTextStyle: { color: '#64748b', fontSize: 11 },
+        nameTextStyle: { color: t.chartAxisTextHex, fontSize: 11 },
         splitLine: { show: false },
-        axisLabel: { color: '#64748b', fontSize: 11 },
+        axisLabel: { color: t.chartAxisTextHex, fontSize: 11 },
       },
     ],
     series: [
@@ -90,7 +133,7 @@ const trendOption = computed<EChartsOption>(() => {
         name: '专注时长(分钟)',
         type: 'bar',
         barMaxWidth: 26,
-        itemStyle: { color: '#6ee7b7', borderRadius: [6, 6, 0, 0] },
+        itemStyle: { color: t.chartBarHex, borderRadius: [6, 6, 0, 0] },
         data: days.map((d) => Number((d.focusSeconds / 60).toFixed(1))),
       },
       {
@@ -99,8 +142,8 @@ const trendOption = computed<EChartsOption>(() => {
         yAxisIndex: 1,
         smooth: true,
         symbolSize: 8,
-        itemStyle: { color: '#2e7d63' },
-        lineStyle: { width: 2.5, color: '#2e7d63' },
+        itemStyle: { color: t.chartPrimaryLineHex },
+        lineStyle: { width: 2.5, color: t.chartPrimaryLineHex },
         data: days.map((d) => d.completedBreakCount),
       },
       {
@@ -109,8 +152,8 @@ const trendOption = computed<EChartsOption>(() => {
         yAxisIndex: 1,
         smooth: true,
         symbolSize: 6,
-        itemStyle: { color: '#f59e0b' },
-        lineStyle: { width: 1.8, type: 'dashed', color: '#f59e0b' },
+        itemStyle: { color: t.chartSkipLineHex },
+        lineStyle: { width: 1.8, type: 'dashed', color: t.chartSkipLineHex },
         data: days.map((d) => d.skippedBreakCount),
       },
     ],
@@ -119,14 +162,18 @@ const trendOption = computed<EChartsOption>(() => {
 
 const distributionOption = computed<EChartsOption>(() => {
   const dist = store.categoryDistribution.value
+  const t = resolvedAppearance.value
   return {
     tooltip: {
       trigger: 'item',
       formatter: '{b}：{c} 次（{d}%）',
+      backgroundColor: t.cardHex,
+      borderColor: t.slate200Hex,
+      textStyle: { color: t.chartLabelTextHex },
     },
     legend: {
       bottom: 0,
-      textStyle: { color: '#475569', fontSize: 11 },
+      textStyle: { color: t.chartLegendTextHex, fontSize: 11 },
     },
     series: [
       {
@@ -137,14 +184,19 @@ const distributionOption = computed<EChartsOption>(() => {
         avoidLabelOverlap: true,
         itemStyle: {
           borderRadius: 8,
-          borderColor: '#ffffff',
+          borderColor: t.chartPieBorderHex,
           borderWidth: 2,
         },
         label: {
           show: true,
           formatter: '{c}次',
           fontSize: 11,
-          color: '#334155',
+          color: t.chartLabelTextHex,
+        },
+        labelLine: {
+          lineStyle: {
+            color: t.chartLabelLineHex,
+          },
         },
         data: dist.map((item) => ({
           name: item.name,
@@ -166,34 +218,67 @@ const openEditModal = (rec: ActivityRecord) => {
   editorOpen.value = true
 }
 
-const handleDeleteActivity = (rec: ActivityRecord) => {
-  store.deleteActivityRecord(rec.id)
-  showToast(`已删除活动记录「${rec.exerciseTitle}」，达标率与图表已立即重算`, 'warning')
+const handleDeleteActivity = async (rec: ActivityRecord) => {
+  const ok = await store.deleteActivityRecord(rec.id)
+  if (ok) {
+    showToast(`已删除活动记录「${rec.exerciseTitle}」，达标率与图表已立即重算`, 'warning')
+  }
 }
 
-const handleDeleteSession = (id: string) => {
-  store.deleteStudySession(id)
-  showToast('已删除专注会话及其关联提醒，统计与图表已实时同步', 'warning')
+const handleDeleteSession = async (id: string) => {
+  const ok = await store.deleteStudySession(id)
+  if (ok) {
+    showToast('已删除专注会话及其关联提醒，统计与图表已实时同步', 'warning')
+  }
 }
 
-const handleDeleteReminder = (id: string) => {
-  store.deleteReminderLog(id)
-  showToast('已删除提醒日志，达标率与统计已实时同步', 'warning')
+const handleDeleteReminder = async (id: string) => {
+  const ok = await store.deleteReminderLog(id)
+  if (ok) {
+    showToast('已删除提醒日志，达标率与统计已实时同步', 'warning')
+  }
 }
 
-const handleClearCurrent = () => {
-  store.clearModeDataOnly(store.mode.value)
-  showToast(
-    store.isDemoMode.value
-      ? '已清空演示示例数据（刷新后仍保持空态，正常模式不受影响）'
-      : '已清空正常模式记录（演示模式示例数据不受影响）',
-    'info'
-  )
+const openConfirmModal = (action: 'clear' | 'reset') => {
+  if (confirmSubmitting.value) return
+  confirmActionType.value = action
 }
 
-const handleResetDemo = () => {
-  store.resetDemoDataOnly()
-  showToast('已重置演示示例数据（恢复 10 条会话 / 11 条提醒 / 6 条活动，达标率 66.7%）', 'success')
+const closeConfirmModal = () => {
+  if (confirmSubmitting.value) return
+  confirmActionType.value = null
+}
+
+const handleConfirmAction = async () => {
+  if (confirmSubmitting.value || !confirmActionType.value) return
+  const action = confirmActionType.value
+  confirmSubmitting.value = true
+  try {
+    if (action === 'clear') {
+      const wasDemo = store.isDemoMode.value
+      const ok = await store.clearModeDataOnly(store.mode.value)
+      if (ok) {
+        confirmActionType.value = null
+        showToast(
+          wasDemo
+            ? '已清空演示示例数据（刷新后仍保持空态，正常模式不受影响）'
+            : '已清空正常模式记录（演示模式示例数据不受影响）',
+          'info'
+        )
+      }
+    } else if (action === 'reset') {
+      const ok = await store.resetDemoDataOnly()
+      if (ok) {
+        confirmActionType.value = null
+        showToast(
+          '已重置演示示例数据（恢复 10 条会话 / 11 条提醒 / 6 条活动，达标率 66.7%）',
+          'success'
+        )
+      }
+    }
+  } finally {
+    confirmSubmitting.value = false
+  }
 }
 
 const formatShanghaiDateTime = (iso: string | null) => {
@@ -211,13 +296,13 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="sw-desk-shell space-y-4 p-4 sm:space-y-5 sm:p-6">
     <!-- Top Header & Quick Actions -->
     <section
-      class="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs"
+      class="sw-desk-card flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5"
     >
       <div>
-        <h1 class="text-lg font-bold text-slate-900 sm:text-xl">活动记录与健康统计看板</h1>
+        <h1 class="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">活动记录与健康统计看板</h1>
         <p class="mt-0.5 text-xs text-slate-500">
           所有统计均由明细记录实时计算，修改或删除后立即同步更新
         </p>
@@ -226,7 +311,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         <button
           type="button"
           data-testid="btn-manual-add-record"
-          class="flex items-center gap-1.5 rounded-2xl bg-[#2e7d63] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800"
+          class="sw-brand-solid flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold shadow-xs transition"
           @click="openAddModal"
         >
           <Plus class="h-3.5 w-3.5" />
@@ -235,8 +320,8 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         <button
           type="button"
           data-testid="btn-clear-current-records"
-          class="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-          @click="handleClearCurrent"
+          class="flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          @click="openConfirmModal('clear')"
         >
           <Eraser class="h-3.5 w-3.5" />
           {{ store.isDemoMode.value ? '清空示例数据' : '清空正常记录' }}
@@ -245,8 +330,8 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
           v-if="store.isDemoMode.value"
           type="button"
           data-testid="btn-dashboard-reset-demo"
-          class="flex items-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
-          @click="handleResetDemo"
+          class="flex min-h-[44px] items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 transition hover:bg-amber-100"
+          @click="openConfirmModal('reset')"
         >
           <RotateCcw class="h-3.5 w-3.5" />
           重置示例数据
@@ -256,11 +341,11 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
 
     <!-- KPI Cards -->
     <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <p class="text-xs text-slate-500">整体休息达标率</p>
+      <div class="sw-desk-card p-4">
+        <span class="sw-kpi-pill sw-kpi-pill--brand">整体休息达标率</span>
         <p
           data-testid="kpi-completion-rate"
-          class="mt-1.5 text-2xl font-bold text-emerald-700 sm:text-3xl"
+          class="mt-2 text-2xl font-extrabold text-emerald-700 tabular-nums sm:text-3xl"
         >
           {{ store.overallSummary.value.completionRateDisplay }}
         </p>
@@ -269,9 +354,9 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         </p>
       </div>
 
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <p class="text-xs text-slate-500">累计有效专注</p>
-        <p data-testid="kpi-total-focus" class="mt-1.5 text-2xl font-bold text-slate-900 sm:text-3xl">
+      <div class="sw-desk-card p-4">
+        <span class="sw-kpi-pill sw-kpi-pill--focus">累计有效专注</span>
+        <p data-testid="kpi-total-focus" class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums sm:text-3xl">
           {{ formatFocusDurationLabel(store.overallSummary.value.totalFocusSeconds) }}
         </p>
         <p class="mt-1 text-[11px] text-slate-500">
@@ -279,22 +364,22 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         </p>
       </div>
 
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <p class="text-xs text-slate-500">已完成微运动</p>
-        <p data-testid="kpi-completed-count" class="mt-1.5 text-2xl font-bold text-slate-900 sm:text-3xl">
+      <div class="sw-desk-card p-4">
+        <span class="sw-kpi-pill sw-kpi-pill--move">已完成微运动</span>
+        <p data-testid="kpi-completed-count" class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums sm:text-3xl">
           {{ store.overallSummary.value.completedBreakCount }}
-          <span class="text-xs font-normal text-slate-500">次</span>
+          <span class="text-xs font-medium text-slate-500">次</span>
         </p>
         <p data-testid="kpi-skipped-count" class="mt-1 text-[11px] text-slate-500">
           跳过 {{ store.overallSummary.value.skippedBreakCount }} 次 · 延后 {{ store.overallSummary.value.snoozedBreakCount }} 次
         </p>
       </div>
 
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <p class="text-xs text-slate-500">累计微运动时长</p>
-        <p class="mt-1.5 text-2xl font-bold text-slate-900 sm:text-3xl">
+      <div class="sw-desk-card p-4">
+        <span class="sw-kpi-pill sw-kpi-pill--dur">累计微运动时长</span>
+        <p class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums sm:text-3xl">
           {{ store.overallSummary.value.totalExerciseSeconds }}
-          <span class="text-xs font-normal text-slate-500">秒</span>
+          <span class="text-xs font-medium text-slate-500">秒</span>
         </p>
         <p class="mt-1 text-[11px] text-slate-500">
           仅计入已确认完成的活动记录
@@ -303,11 +388,11 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
     </section>
 
     <!-- ECharts Visualizations -->
-    <section class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-7">
+    <section class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
+      <div class="sw-desk-card p-4 sm:p-5 lg:col-span-7">
         <div class="mb-3 flex items-center justify-between">
           <div>
-            <h2 class="text-sm font-bold text-slate-900">近 7 日专注与休息趋势</h2>
+            <h2 class="text-sm font-extrabold text-slate-900">近 7 日专注与休息趋势</h2>
             <p class="text-[11px] text-slate-500">柱状为专注分钟数，折线为已完成休息与跳过提醒次数</p>
           </div>
           <BarChart3 class="h-4 w-4 text-emerald-600" />
@@ -320,9 +405,9 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         />
       </div>
 
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-5">
+      <div class="sw-desk-card p-4 sm:p-5 lg:col-span-5">
         <div class="mb-3">
-          <h2 class="text-sm font-bold text-slate-900">已完成微运动部位分布</h2>
+          <h2 class="text-sm font-extrabold text-slate-900">已完成微运动部位分布</h2>
           <p class="text-[11px] text-slate-500">仅统计已完成微运动，跳过与延后不计入分布</p>
         </div>
         <EChartBox
@@ -335,7 +420,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
     </section>
 
     <!-- Detail Records Tabs -->
-    <section class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
+    <section class="sw-desk-card p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-1.5">
           <button
@@ -451,7 +536,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
           <div class="mt-4 flex flex-wrap justify-center gap-2">
             <button
               type="button"
-              class="rounded-xl bg-[#2e7d63] px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              class="sw-brand-solid rounded-xl px-4 py-2 text-xs font-semibold transition"
               @click="openAddModal"
             >
               手动补录一条记录
@@ -459,8 +544,8 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
             <button
               v-if="store.isDemoMode.value"
               type="button"
-              class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-              @click="handleResetDemo"
+              class="min-h-[44px] rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              @click="openConfirmModal('reset')"
             >
               重置示例数据
             </button>
@@ -480,14 +565,15 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <span
-                  class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                  data-testid="session-ordinal-badge"
+                  class="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                   :class="
                     s.status === 'completed'
-                      ? 'bg-emerald-100 text-emerald-800'
+                      ? 'sw-theme-tint-badge'
                       : 'bg-amber-100 text-amber-800'
                   "
                 >
-                  专注 #{{ sessionNumbers.get(s.id) }} · {{ SESSION_STATUS_LABELS[s.status] }}
+                  专注 #{{ sessionNumbers.get(s.id) ?? '—' }} · {{ SESSION_STATUS_LABELS[s.status] }}
                 </span>
                 <span class="text-xs text-slate-400">
                   结束时间：{{ formatShanghaiDateTime(s.endedAt ?? s.createdAt) }}
@@ -542,8 +628,10 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
                   <Clock3 v-else class="h-3 w-3" />
                   {{ REMINDER_ACTION_LABELS[r.action] }}
                 </span>
-                <span class="text-xs text-slate-500">
-                  <strong class="text-emerald-800">专注 #{{ sessionNumbers.get(r.sessionId) ?? '—' }}</strong>
+                <span data-testid="reminder-session-ordinal" class="text-xs text-slate-600">
+                  <strong class="sw-theme-accent-text font-bold">
+                    专注 #{{ sessionNumbers.get(r.sessionId) ?? '—' }}
+                  </strong>
                   · 第 {{ r.attemptNo }} 次提醒
                 </span>
                 <span class="text-xs text-slate-400">
@@ -586,5 +674,79 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
       @close="editorOpen = false"
       @saved="(msg) => showToast(msg, 'success')"
     />
+
+    <!-- Two-Step Confirmation Modal for Clear / Reset -->
+    <Transition name="fade-slide">
+      <div
+        v-if="confirmModalMeta"
+        data-testid="dashboard-confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="'dashboard-confirm-title'"
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-3 backdrop-blur-xs sm:items-center sm:p-4"
+        @click.self="closeConfirmModal"
+      >
+        <div
+          class="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <div
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+                :class="
+                  confirmModalMeta.tone === 'danger'
+                    ? 'bg-rose-50 text-rose-600'
+                    : 'bg-amber-50 text-amber-700'
+                "
+              >
+                <AlertTriangle class="h-5 w-5" />
+              </div>
+              <h3 id="dashboard-confirm-title" class="text-base font-bold text-slate-900">
+                {{ confirmModalMeta.title }}
+              </h3>
+            </div>
+            <button
+              type="button"
+              :disabled="confirmSubmitting"
+              aria-label="关闭确认弹窗"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+              @click="closeConfirmModal"
+            >
+              <X class="h-5 w-5" />
+            </button>
+          </div>
+
+          <p class="mt-3 text-sm leading-relaxed text-slate-600">
+            {{ confirmModalMeta.description }}
+          </p>
+
+          <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              data-testid="confirm-modal-cancel"
+              :disabled="confirmSubmitting"
+              class="min-h-[44px] min-w-[88px] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              @click="closeConfirmModal"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              data-testid="confirm-modal-confirm"
+              :disabled="confirmSubmitting"
+              class="min-h-[44px] min-w-[104px] rounded-2xl px-5 py-2.5 text-sm font-semibold shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60"
+              :class="
+                confirmModalMeta.tone === 'danger'
+                  ? 'bg-rose-600 text-white hover:bg-rose-700'
+                  : 'sw-brand-solid'
+              "
+              @click="handleConfirmAction"
+            >
+              {{ confirmSubmitting ? '处理中...' : confirmModalMeta.confirmLabel }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>

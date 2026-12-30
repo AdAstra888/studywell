@@ -135,7 +135,7 @@ export const DEFAULT_DEMO_SETTINGS: UserSetting = {
   demoFocusSeconds: 10,
   demoSnoozeSeconds: 5,
   reminderEnabled: true,
-  soundEnabled: true,
+  soundEnabled: false,
   updatedAt: '2026-12-17T12:00:00.000Z',
 };
 

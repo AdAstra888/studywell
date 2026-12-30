@@ -195,7 +195,7 @@ const handleSubmit = () => {
             <button
               type="submit"
               data-testid="exercise-editor-submit"
-              class="flex-1 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800"
+              class="sw-brand-solid flex-1 rounded-2xl px-4 py-2.5 text-sm font-semibold transition"
             >
               {{ isEdit ? '保存动作修改' : '确认新增动作' }}
             </button>

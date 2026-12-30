@@ -28,6 +28,12 @@ const router = createRouter({
       meta: { title: '模式与设置' },
     },
     {
+      path: '/admin',
+      name: 'admin',
+      component: () => import('@/views/AdminView.vue'),
+      meta: { title: '管理后台' },
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },

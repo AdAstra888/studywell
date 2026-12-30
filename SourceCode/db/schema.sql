@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS `user_setting` (
   `demo_snooze_seconds` INT NOT NULL DEFAULT 5
     CHECK (`demo_snooze_seconds` BETWEEN 1 AND 300),
   `reminder_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `sound_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `sound_enabled` BOOLEAN NOT NULL DEFAULT FALSE,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`user_id`),
   CONSTRAINT `fk_setting_user`
