@@ -108,7 +108,7 @@ const handleRetryConnection = async () => {
 
 <template>
   <p v-if="store.booting.value" role="status" class="p-6">正在加载学憩…</p>
-  <div v-else :inert="store.isHydrating.value" class="min-h-screen w-full overflow-x-hidden bg-[#f5f7f5] text-slate-800">
+  <div v-else :inert="store.isHydrating.value" class="min-h-screen w-full overflow-x-hidden bg-[#f8f5ef] text-slate-800">
     <!-- Top Header -->
     <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5 sm:py-3">
@@ -118,7 +118,7 @@ const handleRetryConnection = async () => {
           class="flex items-center gap-2 text-left"
           @click="router.push('/')"
         >
-          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#2e7d63] text-white shadow-xs">
+          <div class="sw-brand-solid flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl shadow-xs">
             <Leaf class="h-5 w-5" />
           </div>
           <div class="leading-tight">
@@ -186,7 +186,7 @@ const handleRetryConnection = async () => {
               class="rounded-lg px-2 py-1 whitespace-nowrap transition sm:px-2.5"
               :class="
                 !store.isSwitchingMode.value && !store.isDemoMode.value
-                  ? 'bg-[#2e7d63] text-white shadow-xs'
+                  ? 'sw-brand-solid shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               "
               @click="handleToggleMode('normal')"

@@ -206,7 +206,7 @@ const handleStartPractice = (item: ExerciseItem) => {
           <button
             type="button"
             data-testid="btn-add-exercise"
-            class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#2e7d63] px-4 text-xs font-bold text-white transition hover:bg-emerald-800"
+            class="sw-brand-solid inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-xs font-bold transition"
             @click="openCreateExercise"
           >
             <Plus class="h-3.5 w-3.5" />

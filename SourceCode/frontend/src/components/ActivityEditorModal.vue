@@ -201,7 +201,7 @@ const handleSubmit = async () => {
               type="submit"
               data-testid="activity-editor-submit"
               :disabled="submitting"
-              class="flex-1 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+              class="sw-brand-solid flex-1 rounded-2xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60"
             >
               {{ submitting ? '保存中...' : isEdit ? '保存修改' : '确认补录' }}
             </button>

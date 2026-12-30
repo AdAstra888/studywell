@@ -7,7 +7,7 @@
     padding: 0;
     overflow-x: hidden;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
-    background-color: #f5f7f5;
+    background-color: #f8f5ef;
     color: #1e293b;
   }
 
@@ -44,9 +44,13 @@
 }
 
 :root {
-  --brand: #20694f;
-  --brand-text: #20694f;
-  --surface: #f4f7f6;
+  --brand: #d98252;
+  --brand-fg: #24140b;
+  --brand-hover: #cc7343;
+  --brand-text: #96471c;
+  --sw-pause-bg: #3b2b23;
+  --sw-pause-fg: #ffffff;
+  --surface: #f8f5ef;
   --color-slate-400: #475569;
   --color-slate-500: #3f4e63;
   --color-amber-500: #aa5007;
@@ -56,8 +60,18 @@
   --color-emerald-600: var(--brand-text);
   --color-emerald-700: var(--brand-text);
 }
-html, body, [class~="bg-[#f5f7f5]"] { background: var(--surface); }
-[class~="bg-[#2e7d63]"] { background: var(--brand); }
+html, body, [class~="bg-[#f5f7f5]"], [class~="bg-[#f8f5ef]"] { background: var(--surface); }
+[class~="bg-[#2e7d63]"],
+[class~="bg-[#2e7d63]"].text-white,
+.sw-brand-solid {
+  background-color: var(--brand);
+  color: var(--brand-fg);
+}
+[class~="bg-[#2e7d63]"][class~="hover:bg-emerald-800"]:hover:not(:disabled),
+.sw-brand-solid:hover:not(:disabled) {
+  background-color: var(--brand-hover);
+  color: var(--brand-fg);
+}
 button, a { touch-action: manipulation; }
 button:disabled { cursor: not-allowed; opacity: .62; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--color-emerald-700); outline-offset: 2px; }
@@ -88,8 +102,9 @@ input[type="range"].appearance-slider {
   color-scheme: dark;
 }
 .text-white { color: #ffffff; }
+[class~="bg-[#2e7d63]"].text-white { color: var(--brand-fg); }
 [data-tone="dark"] [class~="bg-slate-900/40"] { background: #020817a8; }
-[data-tone="dark"] [class~="hover:bg-emerald-800"]:hover { background: var(--brand); filter: brightness(1.12); }
+[data-tone="dark"] [class~="hover:bg-emerald-800"]:hover { background: var(--brand-hover); color: var(--brand-fg); filter: none; }
 [data-tone="dark"] [class*="bg-amber-50"]:not(.bg-amber-500),
 [data-tone="dark"] .bg-amber-100 { background-color: #46311c; }
 [data-tone="dark"] [class*="text-amber-"] { color: #ffdb9a; }
@@ -350,13 +365,13 @@ header [data-testid="mode-switcher"] button {
   border-radius: 999px;
   border: 2.2px solid var(--home-ink-border);
   background-color: var(--brand);
-  color: #ffffff;
+  color: var(--brand-fg);
   box-shadow: 0 3.5px 0 var(--home-ink-shadow);
-  transition: filter 0.2s ease, transform 0.15s ease;
+  transition: background-color 0.2s ease, filter 0.2s ease, transform 0.15s ease;
 }
 
 .home-cta-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background-color: var(--brand-hover);
 }
 
 .home-cta-pause {
@@ -364,8 +379,8 @@ header [data-testid="mode-switcher"] button {
   height: 50px;
   border-radius: 999px;
   border: 2.2px solid var(--home-ink-border);
-  background-color: var(--color-amber-500);
-  color: #ffffff;
+  background-color: var(--sw-pause-bg);
+  color: var(--sw-pause-fg);
   box-shadow: 0 3.5px 0 var(--home-ink-shadow);
   transition: filter 0.2s ease, transform 0.15s ease;
 }
@@ -557,7 +572,7 @@ header [data-testid="mode-switcher"] button {
 .micro-filter-pill.is-active {
   border: 2px solid var(--home-ink-border);
   background-color: var(--brand);
-  color: #ffffff;
+  color: var(--brand-fg);
   box-shadow: 0 2.5px 0 var(--home-ink-shadow);
 }
 
@@ -660,8 +675,8 @@ header [data-testid="mode-switcher"] button {
 }
 
 .micro-cat-pill--cervical {
-  background-color: #dcf3e9;
-  color: #134e3a;
+  background-color: var(--color-emerald-100);
+  color: var(--color-emerald-900);
 }
 
 .micro-cat-pill--shoulder {
@@ -685,8 +700,8 @@ header [data-testid="mode-switcher"] button {
 }
 
 .micro-cat-pill--breathing {
-  background-color: #dff4f1;
-  color: #115e59;
+  background-color: #fbe5ec;
+  color: #7a1c3c;
 }
 
 .micro-meta-pill {
@@ -719,12 +734,12 @@ header [data-testid="mode-switcher"] button {
   min-width: 172px;
   border: 2.2px solid var(--home-ink-border);
   background-color: var(--brand);
-  color: #ffffff;
+  color: var(--brand-fg);
   box-shadow: 0 3.5px 0 var(--home-ink-shadow);
 }
 
 .micro-card-cta.is-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background-color: var(--brand-hover);
 }
 
 .micro-card-cta.is-subtle {
@@ -898,7 +913,7 @@ header [data-testid="mode-switcher"] button {
 .micro-step-pill.is-active {
   border: 2px solid var(--home-ink-border);
   background-color: var(--brand);
-  color: #ffffff;
+  color: var(--brand-fg);
   box-shadow: 0 2.5px 0 var(--home-ink-shadow);
 }
 
@@ -945,7 +960,7 @@ header [data-testid="mode-switcher"] button {
 
 .micro-status-pill.is-done {
   background-color: var(--brand);
-  color: #ffffff;
+  color: var(--brand-fg);
 }
 
 .micro-status-pill.is-review {
@@ -981,7 +996,7 @@ header [data-testid="mode-switcher"] button {
   padding: 0 14px;
   border-radius: 999px;
   background-color: var(--brand);
-  color: #ffffff;
+  color: var(--brand-fg);
   font-size: 12px;
   font-weight: 700;
 }
@@ -1071,8 +1086,8 @@ header [data-testid="mode-switcher"] button {
 }
 
 [data-tone="dark"] .micro-cat-pill--cervical {
-  background-color: #193b31;
-  color: #c7f7e4;
+  background-color: var(--color-emerald-100);
+  color: var(--color-emerald-900);
 }
 
 [data-tone="dark"] .micro-cat-pill--shoulder {
@@ -1096,8 +1111,8 @@ header [data-testid="mode-switcher"] button {
 }
 
 [data-tone="dark"] .micro-cat-pill--breathing {
-  background-color: #183a3d;
-  color: #c2f5f2;
+  background-color: #4a2232;
+  color: #ffd6e5;
 }
 
 [data-tone="dark"] .micro-step-pill.is-reviewing {

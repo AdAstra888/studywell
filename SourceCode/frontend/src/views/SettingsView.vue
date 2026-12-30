@@ -95,7 +95,7 @@ const handleBrightnessInput = (event: Event) => {
 const handleResetAppearance = () => {
   resetAppearanceToDefault()
   hexInputError.value = ''
-  showToast('已恢复默认外观（松绿 · 浅色 · 标准亮度），时长设置与记录不受影响', 'info')
+  showToast('已恢复默认外观（奶油杏橙 · 浅色 · 标准亮度），时长设置与记录不受影响', 'info')
 }
 
 const handleSwitchMode = async (target: 'demo' | 'normal') => {
@@ -299,7 +299,7 @@ const formatFeedbackTime = (iso: string) => {
             <span class="text-sm font-bold text-slate-900">正常模式（真实时长）</span>
             <span
               v-if="!store.isDemoMode.value"
-              class="rounded-full bg-[#2e7d63] px-2.5 py-0.5 text-[11px] font-semibold text-white"
+              class="sw-brand-solid rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
             >
               当前使用中
             </span>
@@ -358,7 +358,7 @@ const formatFeedbackTime = (iso: string) => {
           <button
             type="button"
             data-testid="btn-switch-to-normal-from-lock"
-            class="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#2e7d63] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800"
+            class="sw-brand-solid inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition"
             @click="handleSwitchMode('normal')"
           >
             <ArrowRightLeft class="h-3.5 w-3.5" />
@@ -556,67 +556,93 @@ const formatFeedbackTime = (iso: string) => {
 
       <div class="mt-4 space-y-4 text-sm">
         <!-- Preset & Custom Accent Color -->
-        <div class="space-y-2.5">
-          <p class="text-xs font-semibold text-slate-700">主题色（预设与自定义）</p>
-          <div class="flex flex-wrap items-center gap-2" role="group" aria-label="预设主题色">
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs font-semibold text-slate-700">主题色（5 组精选预设与自定义）</p>
+            <span class="font-mono text-[11px] font-semibold text-slate-500">
+              当前主色 {{ resolvedAppearance.brandHex.toUpperCase() }}
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="group" aria-label="预设主题色">
             <button
               v-for="(meta, key) in PRESET_ACCENTS"
               :key="key"
               type="button"
               :data-testid="`appearance-preset-${key}`"
               :aria-pressed="appearance.colorMode === 'preset' && appearance.preset === key"
-              class="inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition"
+              class="inline-flex min-h-[48px] items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-left text-xs font-semibold transition"
               :class="
                 appearance.colorMode === 'preset' && appearance.preset === key
-                  ? 'border-emerald-500 bg-[#2e7d63] text-white shadow-xs'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'sw-brand-solid border-slate-900/25 shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
               "
               @click="handleSelectPreset(key)"
             >
+              <span class="flex min-w-0 items-center gap-2">
+                <span
+                  class="h-4 w-4 shrink-0 rounded-full border shadow-2xs"
+                  :class="
+                    appearance.colorMode === 'preset' && appearance.preset === key
+                      ? 'border-current/40'
+                      : 'border-slate-900/15'
+                  "
+                  :style="{ backgroundColor: meta.hex }"
+                  aria-hidden="true"
+                ></span>
+                <span class="truncate">{{ meta.label }}</span>
+              </span>
               <span
-                class="h-3.5 w-3.5 shrink-0 rounded-full border border-white/70 shadow-2xs"
-                :style="{ backgroundColor: meta.hex }"
-                aria-hidden="true"
-              ></span>
-              <span>{{ meta.label }}</span>
-            </button>
-
-            <div
-              class="flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-1.5"
-              :class="
-                appearance.colorMode === 'custom'
-                  ? 'border-emerald-500 bg-emerald-50/70'
-                  : 'border-slate-200 bg-slate-50/60'
-              "
-            >
-              <label
-                for="appearance-color-picker"
-                class="text-xs font-medium text-slate-700 whitespace-nowrap"
+                v-if="meta.isDefault"
+                class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                :class="
+                  appearance.colorMode === 'preset' && appearance.preset === key
+                    ? 'bg-black/10'
+                    : 'bg-emerald-50 text-emerald-800'
+                "
               >
-                自定义颜色
-              </label>
-              <input
-                id="appearance-color-picker"
-                type="color"
-                data-testid="appearance-color-picker"
-                aria-label="选择自定义主题色"
-                :value="appearance.customHex"
-                class="h-11 w-11 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
-                @input="handleColorPickerInput"
-              />
-              <input
-                type="text"
-                data-testid="appearance-hex-input"
-                aria-label="输入十六进制色值"
-                :value="hexInputText"
-                maxlength="7"
-                placeholder="#2563eb"
-                class="min-h-[44px] w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 outline-none focus:border-emerald-500"
-                @input="handleHexInput"
-                @blur="handleHexCommit"
-                @keydown.enter.prevent="handleHexCommit"
-              />
-            </div>
+                默认
+              </span>
+            </button>
+          </div>
+
+          <div
+            class="flex flex-wrap items-center gap-2.5 rounded-2xl border px-3 py-2"
+            :class="
+              appearance.colorMode === 'custom'
+                ? 'border-emerald-500 bg-emerald-50/70'
+                : 'border-slate-200 bg-slate-50/60'
+            "
+          >
+            <label
+              for="appearance-color-picker"
+              class="text-xs font-semibold text-slate-700 whitespace-nowrap"
+            >
+              自定义颜色
+            </label>
+            <input
+              id="appearance-color-picker"
+              type="color"
+              data-testid="appearance-color-picker"
+              aria-label="选择自定义主题色"
+              :value="appearance.customHex"
+              class="h-11 w-11 shrink-0 cursor-pointer rounded-xl border border-slate-200 bg-white p-1"
+              @input="handleColorPickerInput"
+            />
+            <input
+              type="text"
+              data-testid="appearance-hex-input"
+              aria-label="输入十六进制色值"
+              :value="hexInputText"
+              maxlength="7"
+              placeholder="#d98252"
+              class="min-h-[44px] w-28 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 outline-none focus:border-emerald-500"
+              @input="handleHexInput"
+              @blur="handleHexCommit"
+              @keydown.enter.prevent="handleHexCommit"
+            />
+            <span class="text-[11px] text-slate-500">
+              支持取色器或 HEX 色值，极端色将自动保护文字对比度
+            </span>
           </div>
 
           <p v-if="hexInputError" class="text-xs font-medium text-rose-600">
@@ -654,7 +680,7 @@ const formatFeedbackTime = (iso: string) => {
                 class="min-h-[44px] min-w-[76px] rounded-xl border px-4 py-2 text-xs font-semibold transition"
                 :class="
                   appearance.lightness === key
-                    ? 'border-emerald-500 bg-[#2e7d63] text-white shadow-xs'
+                    ? 'sw-brand-solid border-slate-900/20 shadow-xs'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                 "
                 @click="handleSelectTone(key)"
@@ -740,7 +766,7 @@ const formatFeedbackTime = (iso: string) => {
             class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
             :class="
               store.settings.value.reminderEnabled
-                ? 'bg-[#2e7d63] text-white'
+                ? 'sw-brand-solid'
                 : 'bg-slate-200 text-slate-600'
             "
           >
@@ -774,7 +800,7 @@ const formatFeedbackTime = (iso: string) => {
               class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
               :class="
                 store.settings.value.soundEnabled
-                  ? 'bg-[#2e7d63] text-white'
+                  ? 'sw-brand-solid'
                   : 'bg-slate-200 text-slate-600'
               "
             >
@@ -928,7 +954,7 @@ const formatFeedbackTime = (iso: string) => {
             type="submit"
             data-testid="btn-submit-feedback"
             :disabled="submittingFeedback"
-            class="inline-flex items-center gap-1.5 rounded-2xl bg-[#2e7d63] px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-60"
+            class="sw-brand-solid inline-flex items-center gap-1.5 rounded-2xl px-4 py-2 text-xs font-semibold transition disabled:opacity-60"
           >
             <Send class="h-3.5 w-3.5" />
             {{ submittingFeedback ? '提交中...' : '提交反馈' }}

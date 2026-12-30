@@ -141,8 +141,8 @@ const trendOption = computed<EChartsOption>(() => {
         yAxisIndex: 1,
         smooth: true,
         symbolSize: 6,
-        itemStyle: { color: '#f59e0b' },
-        lineStyle: { width: 1.8, type: 'dashed', color: '#f59e0b' },
+        itemStyle: { color: t.chartSkipLineHex },
+        lineStyle: { width: 1.8, type: 'dashed', color: t.chartSkipLineHex },
         data: days.map((d) => d.skippedBreakCount),
       },
     ],
@@ -300,7 +300,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         <button
           type="button"
           data-testid="btn-manual-add-record"
-          class="flex items-center gap-1.5 rounded-2xl bg-[#2e7d63] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800"
+          class="sw-brand-solid flex min-h-[44px] items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-semibold shadow-xs transition"
           @click="openAddModal"
         >
           <Plus class="h-3.5 w-3.5" />
@@ -525,7 +525,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
           <div class="mt-4 flex flex-wrap justify-center gap-2">
             <button
               type="button"
-              class="rounded-xl bg-[#2e7d63] px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              class="sw-brand-solid rounded-xl px-4 py-2 text-xs font-semibold transition"
               @click="openAddModal"
             >
               手动补录一条记录
@@ -719,11 +719,11 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
               type="button"
               data-testid="confirm-modal-confirm"
               :disabled="confirmSubmitting"
-              class="min-h-[44px] min-w-[104px] rounded-2xl px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60"
+              class="min-h-[44px] min-w-[104px] rounded-2xl px-5 py-2.5 text-sm font-semibold shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60"
               :class="
                 confirmModalMeta.tone === 'danger'
-                  ? 'bg-rose-600 hover:bg-rose-700'
-                  : 'bg-[#2e7d63] hover:bg-emerald-800'
+                  ? 'bg-rose-600 text-white hover:bg-rose-700'
+                  : 'sw-brand-solid'
               "
               @click="handleConfirmAction"
             >

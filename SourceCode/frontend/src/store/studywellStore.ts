@@ -89,37 +89,37 @@ export const CATEGORY_STYLE_META: Record<
 > = {
   cervical: {
     label: EXERCISE_CATEGORY_LABELS.cervical,
-    color: '#2e7d63',
+    color: '#d98252',
     bgClass: 'bg-emerald-50 border-emerald-200',
     textClass: 'text-emerald-700',
   },
   eye: {
     label: EXERCISE_CATEGORY_LABELS.eye,
-    color: '#0284c7',
+    color: '#6489b5',
     bgClass: 'bg-sky-50 border-sky-200',
     textClass: 'text-sky-700',
   },
   shoulder: {
     label: EXERCISE_CATEGORY_LABELS.shoulder,
-    color: '#d97706',
+    color: '#c96c4c',
     bgClass: 'bg-amber-50 border-amber-200',
     textClass: 'text-amber-700',
   },
   wrist: {
     label: EXERCISE_CATEGORY_LABELS.wrist,
-    color: '#7c3aed',
+    color: '#9680bc',
     bgClass: 'bg-violet-50 border-violet-200',
     textClass: 'text-violet-700',
   },
   ankle: {
     label: EXERCISE_CATEGORY_LABELS.ankle,
-    color: '#0d9488',
+    color: '#4a8b78',
     bgClass: 'bg-teal-50 border-teal-200',
     textClass: 'text-teal-700',
   },
   breathing: {
     label: EXERCISE_CATEGORY_LABELS.breathing,
-    color: '#e11d48',
+    color: '#c77d8d',
     bgClass: 'bg-rose-50 border-rose-200',
     textClass: 'text-rose-700',
   },

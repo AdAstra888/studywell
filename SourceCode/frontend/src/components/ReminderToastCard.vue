@@ -189,7 +189,7 @@ const handleSkip = async () => {
           type="button"
           data-testid="reminder-start-exercise"
           :disabled="isSubmitting"
-          class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 active:scale-[0.99]"
+          class="sw-brand-solid flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold shadow-sm transition active:scale-[0.99]"
           @click="handleStartExercise"
         >
           <PlayCircle class="h-4 w-4" />

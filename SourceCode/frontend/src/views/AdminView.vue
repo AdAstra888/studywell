@@ -255,7 +255,7 @@ const handleDeleteFeedback = async (fb: UserFeedback) => {
       <div class="mt-5 flex justify-center gap-2">
         <button
           type="button"
-          class="rounded-2xl bg-[#2e7d63] px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800"
+          class="sw-brand-solid rounded-2xl px-4 py-2 text-xs font-semibold transition"
           @click="router.push('/')"
         >
           返回专注首页
@@ -437,7 +437,7 @@ const handleDeleteFeedback = async (fb: UserFeedback) => {
           <button
             type="button"
             data-testid="admin-btn-add-exercise"
-            class="flex items-center gap-1.5 rounded-2xl bg-[#2e7d63] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800"
+            class="sw-brand-solid flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-semibold transition"
             @click="openCreateExercise"
           >
             <Plus class="h-3.5 w-3.5" />
@@ -679,7 +679,7 @@ const handleDeleteFeedback = async (fb: UserFeedback) => {
                   type="submit"
                   data-testid="admin-ex-submit"
                   :disabled="exSubmitting"
-                  class="flex-1 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-60"
+                  class="sw-brand-solid flex-1 rounded-2xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-60"
                 >
                   {{ exSubmitting ? '保存中...' : editingEx ? '保存修改' : '确认新增' }}
                 </button>

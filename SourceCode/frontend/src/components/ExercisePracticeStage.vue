@@ -498,8 +498,8 @@ const handleExitPractice = () => {
                     <span class="micro-meta-pill">{{ step.durationSeconds }}秒</span>
                     <span
                       v-if="stepState(step.index) === 'active'"
-                      class="rounded-full px-2 py-0.5 text-[11px] font-bold text-white"
-                      style="background-color: var(--brand);"
+                      class="rounded-full px-2 py-0.5 text-[11px] font-bold"
+                      style="background-color: var(--brand); color: var(--brand-fg);"
                     >
                       当前步
                     </span>

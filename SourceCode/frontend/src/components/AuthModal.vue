@@ -206,7 +206,7 @@ const handleSubmit = async () => {
               type="submit"
               data-testid="auth-submit-btn"
               :disabled="submitting"
-              class="flex-1 rounded-2xl bg-[#2e7d63] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+              class="sw-brand-solid flex-1 rounded-2xl px-4 py-2.5 text-sm font-semibold shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60"
             >
               {{
                 submitting

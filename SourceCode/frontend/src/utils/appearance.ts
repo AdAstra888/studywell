@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue'
 
-export type AccentPreset = 'green' | 'blue' | 'violet'
+export type AccentPreset = 'apricot' | 'mistBlue' | 'taroPurple' | 'dustyRose' | 'teal'
 export type ColorMode = 'preset' | 'custom'
 export type ToneMode = 'light' | 'dark'
 
@@ -27,6 +27,8 @@ export interface HSL {
 export interface ResolvedAppearanceTokens {
   rawHex: string
   brandHex: string
+  brandFgHex: string
+  brandHoverHex: string
   brandTextHex: string
   emerald800Hex: string
   emerald900Hex: string
@@ -39,6 +41,8 @@ export interface ResolvedAppearanceTokens {
   slate100Hex: string
   slate200Hex: string
   slate300Hex: string
+  pauseBgHex: string
+  pauseFgHex: string
   chartAxisTextHex: string
   chartLegendTextHex: string
   chartLabelTextHex: string
@@ -48,6 +52,7 @@ export interface ResolvedAppearanceTokens {
   chartLabelLineHex: string
   chartPrimaryLineHex: string
   chartBarHex: string
+  chartSkipLineHex: string
   wasAutoAdjusted: boolean
   buttonContrast: number
   textContrast: number
@@ -55,16 +60,33 @@ export interface ResolvedAppearanceTokens {
 
 export const APPEARANCE_STORAGE_KEY = 'studywell.appearance'
 
-export const PRESET_ACCENTS: Record<AccentPreset, { label: string; hex: string }> = {
-  green: { label: '松绿', hex: '#20694f' },
-  blue: { label: '海蓝', hex: '#245bb3' },
-  violet: { label: '藤紫', hex: '#7044aa' },
+export interface PresetAccentMeta {
+  label: string
+  hex: string
+  fgHex: string
+  isDefault?: boolean
+}
+
+export const PRESET_ACCENTS: Record<AccentPreset, PresetAccentMeta> = {
+  apricot: { label: '奶油杏橙', hex: '#d98252', fgHex: '#24140b', isDefault: true },
+  mistBlue: { label: '雾霾蓝', hex: '#6489b5', fgHex: '#0d1724' },
+  taroPurple: { label: '芋泥紫', hex: '#9680bc', fgHex: '#191026' },
+  dustyRose: { label: '干枯玫瑰', hex: '#c77d8d', fgHex: '#241016' },
+  teal: { label: '松石绿', hex: '#397d69', fgHex: '#ffffff' },
+}
+
+const LEGACY_PRESET_MAP: Record<string, AccentPreset> = {
+  green: 'teal',
+  blue: 'mistBlue',
+  violet: 'taroPurple',
 }
 
 export const accents: Record<AccentPreset, string> = {
-  green: PRESET_ACCENTS.green.label,
-  blue: PRESET_ACCENTS.blue.label,
-  violet: PRESET_ACCENTS.violet.label,
+  apricot: PRESET_ACCENTS.apricot.label,
+  mistBlue: PRESET_ACCENTS.mistBlue.label,
+  taroPurple: PRESET_ACCENTS.taroPurple.label,
+  dustyRose: PRESET_ACCENTS.dustyRose.label,
+  teal: PRESET_ACCENTS.teal.label,
 }
 
 export const tones: Record<ToneMode, string> = {
@@ -74,8 +96,8 @@ export const tones: Record<ToneMode, string> = {
 
 export const DEFAULT_APPEARANCE: AppearanceState = {
   colorMode: 'preset',
-  preset: 'green',
-  customHex: '#20694f',
+  preset: 'apricot',
+  customHex: PRESET_ACCENTS.apricot.hex,
   lightness: 'light',
   bgBrightness: 50,
 }
@@ -103,7 +125,7 @@ export function normalizeHex(input: string): string | null {
 }
 
 export function hexToRgb(hex: string): RGB {
-  const norm = normalizeHex(hex) ?? '#20694f'
+  const norm = normalizeHex(hex) ?? PRESET_ACCENTS.apricot.hex
   return {
     r: parseInt(norm.slice(1, 3), 16),
     g: parseInt(norm.slice(3, 5), 16),
@@ -257,8 +279,18 @@ function adjustLightnessLighter(baseHsl: HSL, backgrounds: RGB[], targetRatio: n
   return best
 }
 
+function makeHarmonizedDarkInk(hsl: HSL): RGB {
+  // Deep ink with subtle hue harmony (luminance <= 0.009)
+  return hslToRgb({
+    h: hsl.h,
+    s: hsl.s < 0.08 ? 0.06 : Math.min(0.55, Math.max(0.28, hsl.s * 0.72)),
+    l: 0.085,
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Surface Palette Interpolation (bgBrightness 0..100, default 50)
+// Warm cream stationery paper in light mode; low-glare slate in dark mode
 // ---------------------------------------------------------------------------
 
 interface SurfaceStop {
@@ -272,55 +304,55 @@ interface SurfaceStop {
 
 const LIGHT_STOPS: [SurfaceStop, SurfaceStop, SurfaceStop] = [
   {
-    surface: hexToRgb('#dde4e2'),
-    card: hexToRgb('#edf1f0'),
-    slate50: hexToRgb('#e3e9e7'),
-    slate100: hexToRgb('#d6dfdc'),
-    slate200: hexToRgb('#c4d0cc'),
-    slate300: hexToRgb('#aebcb7'),
+    surface: hexToRgb('#ebe5dc'),
+    card: hexToRgb('#f6f2eb'),
+    slate50: hexToRgb('#eee8df'),
+    slate100: hexToRgb('#e3dcd1'),
+    slate200: hexToRgb('#d3cabd'),
+    slate300: hexToRgb('#bfb4a4'),
   },
   {
-    surface: hexToRgb('#f4f7f6'),
+    surface: hexToRgb('#f8f5ef'),
     card: hexToRgb('#ffffff'),
-    slate50: hexToRgb('#f8fafc'),
-    slate100: hexToRgb('#f1f5f9'),
-    slate200: hexToRgb('#e2e8f0'),
-    slate300: hexToRgb('#cbd5e1'),
+    slate50: hexToRgb('#fbf9f5'),
+    slate100: hexToRgb('#f3eee6'),
+    slate200: hexToRgb('#e5ded3'),
+    slate300: hexToRgb('#cfc6b8'),
   },
   {
     surface: hexToRgb('#ffffff'),
     card: hexToRgb('#ffffff'),
-    slate50: hexToRgb('#fafcfb'),
-    slate100: hexToRgb('#f4f7f6'),
-    slate200: hexToRgb('#e5ecea'),
-    slate300: hexToRgb('#cedad6'),
+    slate50: hexToRgb('#fcfbf8'),
+    slate100: hexToRgb('#f6f2ec'),
+    slate200: hexToRgb('#eae4db'),
+    slate300: hexToRgb('#d6cec2'),
   },
 ]
 
 const DARK_STOPS: [SurfaceStop, SurfaceStop, SurfaceStop] = [
   {
-    surface: hexToRgb('#070b12'),
-    card: hexToRgb('#101826'),
-    slate50: hexToRgb('#162133'),
-    slate100: hexToRgb('#1d2b40'),
-    slate200: hexToRgb('#2a3b54'),
-    slate300: hexToRgb('#445873'),
+    surface: hexToRgb('#0a0f16'),
+    card: hexToRgb('#121a24'),
+    slate50: hexToRgb('#17212e'),
+    slate100: hexToRgb('#1e2a3a'),
+    slate200: hexToRgb('#2c3b4f'),
+    slate300: hexToRgb('#465870'),
   },
   {
-    surface: hexToRgb('#101722'),
-    card: hexToRgb('#1b2737'),
-    slate50: hexToRgb('#223245'),
-    slate100: hexToRgb('#293b50'),
-    slate200: hexToRgb('#364a62'),
-    slate300: hexToRgb('#52657e'),
+    surface: hexToRgb('#121923'),
+    card: hexToRgb('#1a2432'),
+    slate50: hexToRgb('#212e3f'),
+    slate100: hexToRgb('#28374b'),
+    slate200: hexToRgb('#35465d'),
+    slate300: hexToRgb('#50647d'),
   },
   {
     surface: hexToRgb('#1c2635'),
-    card: hexToRgb('#263447'),
-    slate50: hexToRgb('#2d3d52'),
-    slate100: hexToRgb('#34475e'),
-    slate200: hexToRgb('#445973'),
-    slate300: hexToRgb('#607590'),
+    card: hexToRgb('#253345'),
+    slate50: hexToRgb('#2c3b50'),
+    slate100: hexToRgb('#34465d'),
+    slate200: hexToRgb('#435771'),
+    slate300: hexToRgb('#5e738e'),
   },
 ]
 
@@ -341,16 +373,119 @@ function interpolateSurface(toneMode: ToneMode, brightness: number): SurfaceStop
   }
 }
 
+function resolveBrandButtonPair(
+  state: AppearanceState,
+  rawHex: string,
+  rawRgb: RGB,
+  rawHsl: HSL
+): { brandRgb: RGB; brandFgRgb: RGB; brandHoverRgb: RGB; adjusted: boolean } {
+  if (state.colorMode === 'preset') {
+    const presetMeta = PRESET_ACCENTS[state.preset]
+    const brandRgb = hexToRgb(presetMeta.hex)
+    const brandFgRgb = hexToRgb(presetMeta.fgHex)
+    const fgIsWhite = presetMeta.fgHex.toLowerCase() === '#ffffff'
+    const hoverHsl = rgbToHsl(brandRgb)
+    const brandHoverRgb = fgIsWhite
+      ? adjustLightnessDarker(
+          { h: hoverHsl.h, s: hoverHsl.s, l: Math.max(0.16, hoverHsl.l - 0.05) },
+          [brandFgRgb],
+          4.7
+        )
+      : adjustLightnessLighter(
+          { h: hoverHsl.h, s: hoverHsl.s, l: Math.max(0.35, hoverHsl.l - 0.04) },
+          [brandFgRgb],
+          4.7
+        )
+    return { brandRgb, brandFgRgb, brandHoverRgb, adjusted: false }
+  }
+
+  // Custom color mode: preserve user hue & vibrancy while strictly guaranteeing >= 4.7:1 button contrast
+  // and preventing invisible near-white buttons on light surfaces or near-black buttons on dark surfaces.
+  let workingHsl = { ...rawHsl }
+  let adjusted = false
+
+  if (state.lightness === 'light' && relativeLuminance(rawRgb) > 0.84) {
+    workingHsl = {
+      h: rawHsl.h,
+      s: rawHsl.s < 0.06 ? 0.12 : rawHsl.s,
+      l: 0.78,
+    }
+    adjusted = true
+  } else if (state.lightness === 'dark' && relativeLuminance(rawRgb) < 0.045) {
+    workingHsl = {
+      h: rawHsl.s < 0.05 ? 25 : rawHsl.h,
+      s: rawHsl.s < 0.05 ? 0.24 : Math.min(rawHsl.s, 0.6),
+      l: 0.3,
+    }
+    adjusted = true
+  }
+
+  const workingRgb = hslToRgb(workingHsl)
+  const darkInkRgb = makeHarmonizedDarkInk(workingHsl)
+  const whiteRatio = contrastRatio(workingRgb, WHITE_RGB)
+  const darkRatio = contrastRatio(workingRgb, darkInkRgb)
+
+  let brandRgb = workingRgb
+  let brandFgRgb = WHITE_RGB
+
+  if (whiteRatio >= 4.75) {
+    brandFgRgb = WHITE_RGB
+  } else if (darkRatio >= 4.8) {
+    brandFgRgb = darkInkRgb
+  } else {
+    // Mid-luminance twilight zone: nudge toward whichever direction needs smaller lightness delta
+    const darkerCandidate = adjustLightnessDarker(workingHsl, [WHITE_RGB], 4.85)
+    const lighterCandidate = adjustLightnessLighter(workingHsl, [darkInkRgb], 4.85)
+    const deltaDark = Math.abs(rgbToHsl(darkerCandidate).l - workingHsl.l)
+    const deltaLight = Math.abs(rgbToHsl(lighterCandidate).l - workingHsl.l)
+    if (deltaLight <= deltaDark) {
+      brandRgb = lighterCandidate
+      brandFgRgb = darkInkRgb
+    } else {
+      brandRgb = darkerCandidate
+      brandFgRgb = WHITE_RGB
+    }
+    adjusted = true
+  }
+
+  if (rgbToHex(brandRgb) !== rawHex) {
+    adjusted = true
+  }
+
+  const finalHsl = rgbToHsl(brandRgb)
+  const brandHoverRgb =
+    brandFgRgb === WHITE_RGB
+      ? adjustLightnessDarker(
+          { h: finalHsl.h, s: finalHsl.s, l: Math.max(0.14, finalHsl.l - 0.05) },
+          [brandFgRgb],
+          4.7
+        )
+      : adjustLightnessLighter(
+          { h: finalHsl.h, s: finalHsl.s, l: Math.min(0.86, finalHsl.l + 0.04) },
+          [brandFgRgb],
+          4.7
+        )
+
+  return { brandRgb, brandFgRgb, brandHoverRgb, adjusted }
+}
+
 export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppearanceTokens {
+  const safePreset: AccentPreset = state.preset in PRESET_ACCENTS ? state.preset : 'apricot'
   const rawHex =
     state.colorMode === 'custom'
-      ? normalizeHex(state.customHex) ?? PRESET_ACCENTS[state.preset].hex
-      : PRESET_ACCENTS[state.preset].hex
+      ? normalizeHex(state.customHex) ?? PRESET_ACCENTS[safePreset].hex
+      : PRESET_ACCENTS[safePreset].hex
   const rawRgb = hexToRgb(rawHex)
   const rawHsl = rgbToHsl(rawRgb)
   const surfaces = interpolateSurface(state.lightness, state.bgBrightness)
 
-  let brandRgb: RGB
+  const { brandRgb, brandFgRgb, brandHoverRgb, adjusted: buttonAdjusted } = resolveBrandButtonPair(
+    { ...state, preset: safePreset },
+    rawHex,
+    rawRgb,
+    rawHsl
+  )
+
   let tint50Rgb: RGB
   let tint100Rgb: RGB
   let tint200Rgb: RGB
@@ -359,11 +494,14 @@ export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppeara
   let emerald900Rgb: RGB
 
   if (state.lightness === 'light') {
-    // Button background must maintain >= 4.8:1 with pure white text
-    brandRgb = adjustLightnessDarker(rawHsl, [WHITE_RGB], 4.8)
-    tint50Rgb = mixRgb(brandRgb, surfaces.card, 0.08)
-    tint100Rgb = mixRgb(brandRgb, surfaces.card, 0.14)
-    tint200Rgb = mixRgb(brandRgb, surfaces.card, 0.26)
+    const tintSeed = hslToRgb({
+      h: rawHsl.h,
+      s: Math.min(0.82, Math.max(rawHsl.s, 0.25)),
+      l: Math.max(0.45, Math.min(0.62, rawHsl.l)),
+    })
+    tint50Rgb = mixRgb(tintSeed, surfaces.card, 0.1)
+    tint100Rgb = mixRgb(tintSeed, surfaces.card, 0.18)
+    tint200Rgb = mixRgb(tintSeed, surfaces.card, 0.34)
 
     const lightTextBgs = [
       surfaces.surface,
@@ -373,25 +511,19 @@ export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppeara
       tint50Rgb,
       tint100Rgb,
     ]
-    brandTextRgb = adjustLightnessDarker(rawHsl, lightTextBgs, 4.8)
-    emerald800Rgb = adjustLightnessDarker(rawHsl, lightTextBgs, 6.0)
+    brandTextRgb = adjustLightnessDarker(rawHsl, lightTextBgs, 5.1)
+    emerald800Rgb = adjustLightnessDarker(rawHsl, lightTextBgs, 6.2)
     emerald900Rgb = adjustLightnessDarker(rawHsl, lightTextBgs, 7.6)
   } else {
-    // Dark mode button background: white text >= 4.7:1, and lift pure near-black slightly so buttons stay clearly distinguishable
-    let darkButtonHsl = { ...rawHsl }
-    if (relativeLuminance(rawRgb) < 0.045) {
-      darkButtonHsl = {
-        h: rawHsl.s < 0.05 ? 215 : rawHsl.h,
-        s: rawHsl.s < 0.05 ? 0.2 : Math.min(rawHsl.s, 0.55),
-        l: 0.3,
-      }
-    }
-    brandRgb = adjustLightnessDarker(darkButtonHsl, [WHITE_RGB], 4.7)
-
-    // Keep dark tints dark so light accent text always achieves >= 5.2:1
-    tint50Rgb = mixRgb(brandRgb, surfaces.surface, 0.18)
-    tint100Rgb = mixRgb(brandRgb, surfaces.surface, 0.26)
-    tint200Rgb = mixRgb(brandRgb, surfaces.card, 0.42)
+    // Clamp tint seed lightness in dark mode so light accent text ALWAYS stays >= 5.2:1 even for #ffffff/#ffff00
+    const darkTintSeed = hslToRgb({
+      h: rawHsl.h,
+      s: Math.min(0.65, rawHsl.s),
+      l: Math.min(0.32, Math.max(0.16, rawHsl.l * 0.55)),
+    })
+    tint50Rgb = mixRgb(darkTintSeed, surfaces.surface, 0.24)
+    tint100Rgb = mixRgb(darkTintSeed, surfaces.surface, 0.36)
+    tint200Rgb = mixRgb(darkTintSeed, surfaces.card, 0.52)
 
     const darkTextBgs = [
       surfaces.surface,
@@ -401,12 +533,12 @@ export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppeara
       tint50Rgb,
       tint100Rgb,
     ]
-    brandTextRgb = adjustLightnessLighter(rawHsl, darkTextBgs, 5.2)
-    emerald800Rgb = adjustLightnessLighter(rawHsl, darkTextBgs, 6.6)
+    brandTextRgb = adjustLightnessLighter(rawHsl, darkTextBgs, 5.3)
+    emerald800Rgb = adjustLightnessLighter(rawHsl, darkTextBgs, 6.8)
     emerald900Rgb = adjustLightnessLighter(rawHsl, darkTextBgs, 8.2)
   }
 
-  const buttonContrast = Number(contrastRatio(brandRgb, WHITE_RGB).toFixed(2))
+  const buttonContrast = Number(contrastRatio(brandRgb, brandFgRgb).toFixed(2))
   const textContrast = Number(
     minContrastAgainst(brandTextRgb, [
       surfaces.surface,
@@ -418,35 +550,42 @@ export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppeara
     ]).toFixed(2)
   )
 
-  const rawButtonRatio = contrastRatio(rawRgb, WHITE_RGB)
   const rawSurfaceRatio = minContrastAgainst(rawRgb, [
     surfaces.surface,
     surfaces.card,
     surfaces.slate100,
   ])
   const wasAutoAdjusted =
-    state.colorMode === 'custom' &&
-    (rawButtonRatio < 4.5 ||
-      rawSurfaceRatio < 4.5 ||
-      rgbToHex(brandRgb) !== rawHex ||
-      (state.lightness === 'dark' && relativeLuminance(rawRgb) < 0.045))
+    state.colorMode === 'custom' && (buttonAdjusted || rawSurfaceRatio < 4.5)
 
   const isDark = state.lightness === 'dark'
-  const chartAxisTextHex = isDark ? '#d0dfed' : '#334155'
-  const chartLegendTextHex = isDark ? '#e4edf6' : '#1e293b'
-  const chartLabelTextHex = isDark ? '#eef4fb' : '#1e293b'
+  const pauseBgHex = isDark ? '#4a372d' : '#3b2b23'
+  const pauseFgHex = isDark ? '#fff8f2' : '#ffffff'
+
+  const chartAxisTextHex = isDark ? '#d4e1ee' : '#334155'
+  const chartLegendTextHex = isDark ? '#e6eff8' : '#1e293b'
+  const chartLabelTextHex = isDark ? '#f0f5fb' : '#1e293b'
   const chartAxisLineHex = isDark ? '#64748b' : '#94a3b8'
-  const chartSplitLineHex = isDark ? '#364a62' : '#cbd5e1'
+  const chartSplitLineHex = isDark ? '#35465d' : '#e2dbd0'
   const chartPieBorderHex = rgbToHex(surfaces.card)
   const chartLabelLineHex = isDark ? '#94a3b8' : '#64748b'
-  const chartPrimaryLineHex = isDark ? rgbToHex(brandTextRgb) : rgbToHex(brandRgb)
-  const chartBarHex = isDark
-    ? rgbToHex(mixRgb(brandTextRgb, surfaces.card, 0.45))
-    : rgbToHex(mixRgb(brandRgb, surfaces.card, 0.42))
+
+  // Chart line & bar use vibrant theme color while staying clearly visible against card background
+  const chartPrimaryLineRgb = isDark
+    ? brandTextRgb
+    : contrastRatio(brandRgb, surfaces.card) >= 2.75
+      ? brandRgb
+      : brandTextRgb
+  const chartBarRgb = isDark
+    ? mixRgb(brandTextRgb, surfaces.card, 0.56)
+    : mixRgb(chartPrimaryLineRgb, surfaces.card, 0.62)
+  const chartSkipLineHex = isDark ? '#f4b860' : '#9a5b13'
 
   return {
     rawHex,
     brandHex: rgbToHex(brandRgb),
+    brandFgHex: rgbToHex(brandFgRgb),
+    brandHoverHex: rgbToHex(brandHoverRgb),
     brandTextHex: rgbToHex(brandTextRgb),
     emerald800Hex: rgbToHex(emerald800Rgb),
     emerald900Hex: rgbToHex(emerald900Rgb),
@@ -459,6 +598,8 @@ export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppeara
     slate100Hex: rgbToHex(surfaces.slate100),
     slate200Hex: rgbToHex(surfaces.slate200),
     slate300Hex: rgbToHex(surfaces.slate300),
+    pauseBgHex,
+    pauseFgHex,
     chartAxisTextHex,
     chartLegendTextHex,
     chartLabelTextHex,
@@ -466,8 +607,9 @@ export function resolveAppearanceTokens(state: AppearanceState): ResolvedAppeara
     chartSplitLineHex,
     chartPieBorderHex,
     chartLabelLineHex,
-    chartPrimaryLineHex,
-    chartBarHex,
+    chartPrimaryLineHex: rgbToHex(chartPrimaryLineRgb),
+    chartBarHex: rgbToHex(chartBarRgb),
+    chartSkipLineHex,
     wasAutoAdjusted,
     buttonContrast,
     textContrast,
@@ -513,7 +655,11 @@ export function applyAppearanceToDocument(): ResolvedAppearanceTokens {
 
   const s = root.style
   s.setProperty('--brand', tokens.brandHex)
+  s.setProperty('--brand-fg', tokens.brandFgHex)
+  s.setProperty('--brand-hover', tokens.brandHoverHex)
   s.setProperty('--brand-text', tokens.brandTextHex)
+  s.setProperty('--sw-pause-bg', tokens.pauseBgHex)
+  s.setProperty('--sw-pause-fg', tokens.pauseFgHex)
   s.setProperty('--surface', tokens.surfaceHex)
   s.setProperty('--color-white', tokens.cardHex)
   s.setProperty('--color-slate-50', tokens.slate50Hex)
@@ -524,6 +670,7 @@ export function applyAppearanceToDocument(): ResolvedAppearanceTokens {
   s.setProperty('--color-emerald-50', tokens.tint50Hex)
   s.setProperty('--color-emerald-100', tokens.tint100Hex)
   s.setProperty('--color-emerald-200', tokens.tint200Hex)
+  s.setProperty('--color-emerald-300', tokens.tint200Hex)
   s.setProperty('--color-emerald-500', appearance.lightness === 'dark' ? tokens.brandTextHex : tokens.brandHex)
   s.setProperty('--color-emerald-600', tokens.brandTextHex)
   s.setProperty('--color-emerald-700', tokens.brandTextHex)
@@ -541,7 +688,7 @@ export function applyAppearanceToDocument(): ResolvedAppearanceTokens {
     s.setProperty('--color-amber-600', '#984307')
     s.setProperty('--color-amber-700', '#ffdb9a')
     s.setProperty('--color-rose-600', '#be123c')
-    s.setProperty('--color-emerald-950', '#f0fff9')
+    s.setProperty('--color-emerald-950', '#f4f8ff')
     s.setProperty('--color-amber-950', '#fff4d4')
   } else {
     s.setProperty('--color-slate-400', '#475569')
@@ -554,7 +701,7 @@ export function applyAppearanceToDocument(): ResolvedAppearanceTokens {
     s.setProperty('--color-amber-600', '#984307')
     s.setProperty('--color-amber-700', '#92400e')
     s.setProperty('--color-rose-600', '#be123c')
-    s.setProperty('--color-emerald-950', '#052e16')
+    s.setProperty('--color-emerald-950', '#24140b')
     s.setProperty('--color-amber-950', '#451a03')
   }
 
@@ -612,21 +759,31 @@ export function resetAppearanceToDefault(): void {
   persistAppearance()
 }
 
+function resolveSavedPreset(rawKey: unknown): { preset: AccentPreset; migrated: boolean } | null {
+  if (typeof rawKey !== 'string') return null
+  if (rawKey in PRESET_ACCENTS) {
+    return { preset: rawKey as AccentPreset, migrated: false }
+  }
+  if (rawKey in LEGACY_PRESET_MAP) {
+    return { preset: LEGACY_PRESET_MAP[rawKey], migrated: true }
+  }
+  return null
+}
+
 function hydrateAppearanceFromStorage(): void {
   try {
     const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY)
     if (!raw) return
     const saved = JSON.parse(raw) as Partial<AppearanceState & { color?: string }>
-    if (saved.preset && saved.preset in PRESET_ACCENTS) {
-      appearance.preset = saved.preset
-    } else if (saved.color && saved.color in PRESET_ACCENTS) {
-      appearance.preset = saved.color as AccentPreset
+    const resolved = resolveSavedPreset(saved.preset) ?? resolveSavedPreset(saved.color)
+    if (resolved) {
+      appearance.preset = resolved.preset
     }
     if (saved.colorMode === 'custom' || saved.colorMode === 'preset') {
       appearance.colorMode = saved.colorMode
     }
     const normHex = typeof saved.customHex === 'string' ? normalizeHex(saved.customHex) : null
-    if (normHex) {
+    if (appearance.colorMode === 'custom' && normHex) {
       appearance.customHex = normHex
     } else {
       appearance.customHex = PRESET_ACCENTS[appearance.preset].hex
