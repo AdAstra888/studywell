@@ -615,21 +615,35 @@ header [data-testid="mode-switcher"] button {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  min-height: 296px;
   border-radius: 24px;
-  border: 1.4px solid var(--micro-card-border);
-  background-color: var(--color-white);
-  padding: 16px 18px 18px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease;
+  border: 1.5px solid var(--micro-card-border);
+  background-color: transparent;
+  padding: 16px 18px 20px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease, transform 0.18s ease;
 }
 
-.micro-sticker-card:hover {
+.micro-sticker-card:hover:not(.is-disabled) {
   border-color: var(--home-ink-border-soft);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+  background-color: color-mix(in srgb, var(--color-white) 42%, transparent);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.055);
+  transform: translateY(-2px);
+}
+
+.micro-sticker-card:focus-visible {
+  outline: 3px solid var(--color-emerald-700);
+  outline-offset: 2px;
+}
+
+.micro-sticker-card.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
 }
 
 .micro-sticker-card.is-featured {
   border: 2px solid var(--brand);
+  background-color: color-mix(in srgb, var(--color-white) 52%, transparent);
   box-shadow: 0 4px 0 var(--home-ink-shadow);
 }
 
@@ -748,7 +762,7 @@ header [data-testid="mode-switcher"] button {
   color: #be123c;
 }
 
-/* Organic Hand-Drawn White-Fill Exercise Stickers (Unified with DeskStickers.vue) */
+/* Original Hand-Drawn Die-Cut PNG Exercise Stickers */
 .micro-pose-figure {
   display: flex;
   flex-direction: column;
@@ -757,11 +771,29 @@ header [data-testid="mode-switcher"] button {
   width: 100%;
 }
 
-.micro-pose-figure--card .micro-pose-svg {
-  height: 102px;
+.micro-sticker-img-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.micro-sticker-img {
+  display: block;
   width: auto;
-  max-width: 186px;
-  filter: var(--sw-sticker-shadow);
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 12px rgba(53, 59, 69, 0.10)) drop-shadow(0 2px 3px rgba(53, 59, 69, 0.06));
+  transition: transform 0.22s ease, filter 0.22s ease;
+}
+
+.micro-sticker-card:hover:not(.is-disabled) .micro-sticker-img {
+  transform: scale(1.03);
+}
+
+.micro-pose-figure--card .micro-sticker-img {
+  height: 152px;
+  max-width: 224px;
 }
 
 .micro-pose-figure--practice .micro-pose-stage {
@@ -772,17 +804,15 @@ header [data-testid="mode-switcher"] button {
   width: 100%;
 }
 
-.micro-pose-figure--practice .micro-pose-svg {
-  height: 146px;
-  width: auto;
-  max-width: 232px;
-  filter: var(--sw-sticker-shadow);
+.micro-pose-figure--practice .micro-sticker-img {
+  height: 154px;
+  max-width: 236px;
 }
 
 @media (min-width: 640px) {
-  .micro-pose-figure--practice .micro-pose-svg {
-    height: 214px;
-    max-width: 320px;
+  .micro-pose-figure--practice .micro-sticker-img {
+    height: 232px;
+    max-width: 336px;
   }
 }
 
@@ -1022,11 +1052,22 @@ header [data-testid="mode-switcher"] button {
 }
 
 [data-tone="dark"] .micro-sticker-card {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  background-color: transparent;
+  box-shadow: none;
+}
+
+[data-tone="dark"] .micro-sticker-card:hover:not(.is-disabled) {
+  background-color: color-mix(in srgb, var(--color-white) 32%, transparent);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
 }
 
 [data-tone="dark"] .micro-sticker-card.is-featured {
   border-color: var(--brand-text);
+  background-color: color-mix(in srgb, var(--color-white) 40%, transparent);
+}
+
+[data-tone="dark"] .micro-sticker-img {
+  filter: brightness(0.92) contrast(0.98) drop-shadow(0 0 8px rgba(216, 229, 244, 0.14)) drop-shadow(0 8px 16px rgba(0, 0, 0, 0.32));
 }
 
 [data-tone="dark"] .micro-cat-pill--cervical {
@@ -1089,8 +1130,8 @@ header [data-testid="mode-switcher"] button {
     font-size: 12px;
   }
 
-  .micro-pose-figure--practice .micro-pose-svg {
-    height: 146px;
+  .micro-pose-figure--practice .micro-sticker-img {
+    height: 148px;
     max-width: 224px;
   }
 
@@ -1142,15 +1183,15 @@ header [data-testid="mode-switcher"] button {
     display: none;
   }
 
-  .micro-practice-stage[data-demo="true"] .micro-pose-figure--practice .micro-pose-svg,
-  .micro-practice-stage[data-reviewing="true"] .micro-pose-figure--practice .micro-pose-svg {
-    height: 112px;
-    max-width: 184px;
+  .micro-practice-stage[data-demo="true"] .micro-pose-figure--practice .micro-sticker-img,
+  .micro-practice-stage[data-reviewing="true"] .micro-pose-figure--practice .micro-sticker-img {
+    height: 118px;
+    max-width: 188px;
   }
 
-  .micro-practice-stage[data-demo="true"][data-reviewing="true"] .micro-pose-figure--practice .micro-pose-svg {
-    height: 102px;
-    max-width: 168px;
+  .micro-practice-stage[data-demo="true"][data-reviewing="true"] .micro-pose-figure--practice .micro-sticker-img {
+    height: 106px;
+    max-width: 172px;
   }
 }
 
@@ -1160,20 +1201,20 @@ header [data-testid="mode-switcher"] button {
     font-size: 11.5px;
   }
 
-  .micro-pose-figure--practice .micro-pose-svg {
-    height: 124px;
+  .micro-pose-figure--practice .micro-sticker-img {
+    height: 126px;
     max-width: 200px;
   }
 
-  .micro-practice-stage[data-demo="true"] .micro-pose-figure--practice .micro-pose-svg,
-  .micro-practice-stage[data-reviewing="true"] .micro-pose-figure--practice .micro-pose-svg {
-    height: 102px;
-    max-width: 168px;
+  .micro-practice-stage[data-demo="true"] .micro-pose-figure--practice .micro-sticker-img,
+  .micro-practice-stage[data-reviewing="true"] .micro-pose-figure--practice .micro-sticker-img {
+    height: 104px;
+    max-width: 170px;
   }
 
-  .micro-practice-stage[data-demo="true"][data-reviewing="true"] .micro-pose-figure--practice .micro-pose-svg {
-    height: 92px;
-    max-width: 156px;
+  .micro-practice-stage[data-demo="true"][data-reviewing="true"] .micro-pose-figure--practice .micro-sticker-img {
+    height: 94px;
+    max-width: 158px;
   }
 
   .micro-demo-preview-pill {

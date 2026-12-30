@@ -344,13 +344,15 @@ export const poses: Record<string, PoseMeta | undefined> = {
 }
 
 export function isQuietExercise(exercise: { id: string; category: ExerciseCategory }): boolean {
-  const known = poses[exercise.id]
+  const known =
+    poses[exercise.id] ?? (exercise.id === 'ex_eye_relax' ? poses.ex_eye_20_20_20 : undefined)
   if (known) return known.quiet
   return exercise.category !== 'shoulder'
 }
 
 export function getPoseMeta(exercise: { id: string; category: ExerciseCategory }): PoseMeta {
-  const known = poses[exercise.id]
+  const known =
+    poses[exercise.id] ?? (exercise.id === 'ex_eye_relax' ? poses.ex_eye_20_20_20 : undefined)
   if (known) return known
   const kind = CATEGORY_TO_POSE_KIND[exercise.category] ?? 'neck'
   const fallbackQuiet = exercise.category !== 'shoulder'

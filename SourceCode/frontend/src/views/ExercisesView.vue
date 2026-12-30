@@ -242,11 +242,21 @@ const handleStartPractice = (item: ExerciseItem) => {
         <article
           v-for="item in filteredExercises"
           :key="item.id"
+          role="button"
+          tabindex="0"
           data-testid="exercise-card"
           :data-exercise-id="item.id"
           :data-quiet="isQuietExercise(item) ? 'true' : 'false'"
+          :aria-disabled="store.phase.value !== 'idle'"
+          :aria-label="`开始跟练：${item.title}`"
           class="micro-sticker-card"
-          :class="{ 'is-featured': item.id === recommendedExerciseId }"
+          :class="{
+            'is-featured': item.id === recommendedExerciseId,
+            'is-disabled': store.phase.value !== 'idle',
+          }"
+          @click="handleStartPractice(item)"
+          @keydown.enter.prevent="handleStartPractice(item)"
+          @keydown.space.prevent="handleStartPractice(item)"
         >
           <!-- Lightweight Borderless Top Row: Pastel Category + Clean Duration | Subtle Posture -->
           <div class="flex items-center justify-between gap-2">
@@ -278,8 +288,8 @@ const handleStartPractice = (item: ExerciseItem) => {
             </span>
           </div>
 
-          <!-- Centered Organic Hand-Drawn White-Fill Sticker -->
-          <div class="my-3 flex flex-1 items-center justify-center">
+          <!-- Centered Original Hand-Drawn Die-Cut Sticker (Enlarged over dotted paper) -->
+          <div class="my-3.5 flex flex-1 items-center justify-center">
             <ExercisePose :id="item.id" :category="item.category" variant="card" />
           </div>
 
@@ -301,16 +311,19 @@ const handleStartPractice = (item: ExerciseItem) => {
             </p>
           </div>
 
-          <!-- Card Footer CTA: Primary Home-Style Pill on Featured Card, Compact Airy Pill on Others -->
-          <div class="mt-4 flex items-center justify-center gap-2">
+          <!-- Featured Card Primary CTA + Optional Management Preview Controls (Other 5 cards stay clean & whole-card clickable) -->
+          <div
+            v-if="item.id === recommendedExerciseId || managePreviewOpen"
+            class="mt-4 flex items-center justify-center gap-2"
+          >
             <button
+              v-if="item.id === recommendedExerciseId"
               type="button"
               data-testid="btn-start-exercise-card"
               :data-exercise-id="item.id"
               :disabled="store.phase.value !== 'idle'"
-              class="micro-card-cta inline-flex items-center justify-center gap-1.5"
-              :class="item.id === recommendedExerciseId ? 'is-primary' : 'is-subtle'"
-              @click="handleStartPractice(item)"
+              class="micro-card-cta is-primary inline-flex items-center justify-center gap-1.5"
+              @click.stop="handleStartPractice(item)"
             >
               <Play class="h-3.5 w-3.5 shrink-0 fill-current" />
               <span>开始跟练</span>
@@ -322,7 +335,7 @@ const handleStartPractice = (item: ExerciseItem) => {
                 data-testid="btn-edit-exercise-card"
                 class="micro-icon-btn"
                 aria-label="编辑动作"
-                @click="openEditExercise(item)"
+                @click.stop="openEditExercise(item)"
               >
                 <Pencil class="h-4 w-4" />
               </button>
@@ -331,7 +344,7 @@ const handleStartPractice = (item: ExerciseItem) => {
                 data-testid="btn-delete-exercise-card"
                 class="micro-icon-btn micro-icon-btn--danger"
                 aria-label="删除动作"
-                @click="handleDeleteExercise(item)"
+                @click.stop="handleDeleteExercise(item)"
               >
                 <Trash2 class="h-4 w-4" />
               </button>
