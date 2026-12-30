@@ -249,11 +249,11 @@ const handleExitPractice = () => {
       </nav>
     </div>
 
-    <!-- Compact Horizontal Step Strip for Mobile & Tablet (<1024px) -->
+    <!-- Two-Column Wrapping Step Grid for Mobile & Tablet (<1024px) — 100% visible, zero truncation -->
     <nav
       aria-label="动作步骤进度"
       data-testid="practice-step-bar-compact"
-      class="micro-step-scroll mt-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 lg:hidden"
+      class="micro-step-grid mt-1.5 lg:hidden"
     >
       <button
         v-for="step in allocatedSteps"
@@ -264,21 +264,26 @@ const handleExitPractice = () => {
         :data-step-duration="step.durationSeconds"
         :data-step-state="stepState(step.index)"
         :aria-current="stepState(step.index) === 'active' ? 'step' : undefined"
-        class="micro-step-pill shrink-0"
+        class="micro-step-pill micro-step-pill--grid"
         :class="[
           `is-${stepState(step.index)}`,
-          { 'is-reviewing': reviewStepIndex === step.index && isReviewingOtherStep },
+          {
+            'is-reviewing': reviewStepIndex === step.index && isReviewingOtherStep,
+            'micro-step-pill--span2': allocatedSteps.length === 3 && step.index === 2,
+          },
         ]"
         @click="handleSelectStepForReview(step.index)"
       >
-        <span>{{ step.index + 1 }}. {{ step.shortTitle }}</span>
-        <span class="micro-step-dur">{{ step.durationSeconds }}秒</span>
-        <Check v-if="stepState(step.index) === 'done'" class="h-3.5 w-3.5 shrink-0" />
+        <span class="micro-step-title">{{ step.index + 1 }}. {{ step.shortTitle }}</span>
+        <span class="inline-flex shrink-0 items-center gap-0.5">
+          <span class="micro-step-dur">{{ step.durationSeconds }}秒</span>
+          <Check v-if="stepState(step.index) === 'done'" class="h-3 w-3 shrink-0" />
+        </span>
       </button>
     </nav>
 
     <!-- Centered Calm Large Illustration -->
-    <div class="mt-2 flex flex-1 flex-col items-center justify-center sm:mt-4">
+    <div class="mt-1.5 flex flex-1 flex-col items-center justify-center sm:mt-4">
       <ExercisePose
         :id="session.exercise.id"
         :category="session.exercise.category"
@@ -287,10 +292,10 @@ const handleExitPractice = () => {
       />
 
       <!-- Countdown Clock + Live Status Pill -->
-      <div class="mt-2 flex flex-wrap items-center justify-center gap-2.5 sm:mt-3.5 sm:gap-3.5">
+      <div class="mt-1.5 flex flex-wrap items-center justify-center gap-2 sm:mt-3.5 sm:gap-3.5">
         <p
           data-testid="exercise-countdown-clock"
-          class="font-mono text-[38px] leading-none font-extrabold tracking-tight text-slate-900 tabular-nums sm:text-[52px]"
+          class="font-mono text-[34px] leading-none font-extrabold tracking-tight text-slate-900 tabular-nums sm:text-[52px]"
         >
           {{ formatSecondsClock(session.remainingSeconds) }}
         </p>
@@ -309,7 +314,7 @@ const handleExitPractice = () => {
       </div>
 
       <!-- Synced Progress Track -->
-      <div class="mt-2.5 h-2 w-full max-w-md overflow-hidden rounded-full bg-slate-200/80 sm:mt-3">
+      <div class="mt-1.5 h-1.5 w-full max-w-md overflow-hidden rounded-full bg-slate-200/80 sm:mt-3 sm:h-2">
         <div
           data-testid="practice-progress-bar"
           class="h-full rounded-full transition-[width] duration-300"
@@ -323,7 +328,7 @@ const handleExitPractice = () => {
         v-if="displayedStep"
         data-testid="practice-step-cue"
         :data-displayed-step-index="displayedStep.index"
-        class="micro-cue-box mt-2.5 w-full max-w-xl px-3.5 py-2 text-center sm:mt-3.5 sm:px-5 sm:py-2.5"
+        class="micro-cue-box mt-1.5 w-full max-w-xl px-3 py-1.5 text-center sm:mt-3.5 sm:px-5 sm:py-2.5"
       >
         <div class="flex flex-wrap items-center justify-center gap-1.5 text-xs font-bold sm:text-sm">
           <span class="micro-cue-step-tag">
@@ -339,7 +344,7 @@ const handleExitPractice = () => {
             回到当前步
           </button>
         </div>
-        <p class="mt-1 text-xs leading-relaxed font-semibold text-slate-800 sm:text-sm">
+        <p class="mt-0.5 text-xs leading-snug font-semibold text-slate-800 sm:mt-1 sm:text-sm sm:leading-relaxed">
           {{ displayedStep.text }}
         </p>
       </div>
@@ -348,7 +353,7 @@ const handleExitPractice = () => {
     <!-- Primary Practice Controls Row (always fits mobile 360/390/430 first screen) -->
     <div
       data-testid="practice-controls-row"
-      class="mt-3 flex flex-wrap items-center justify-center gap-2 sm:mt-5 sm:gap-3"
+      class="mt-2 flex flex-wrap items-center justify-center gap-2 sm:mt-5 sm:gap-3"
     >
       <template v-if="!countdownDone">
         <button
