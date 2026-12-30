@@ -134,6 +134,17 @@ const handleSelectStepFromDrawer = (idx: number) => {
   reviewDrawerOpen.value = false
 }
 
+const handleTogglePause = () => {
+  if (!session.value) return
+  const wasPaused = session.value.paused
+  store.togglePauseExercise()
+  if (wasPaused) {
+    // Automatically sync illustration & cue back to live step when resuming
+    reviewStepIndex.value = null
+    reviewDrawerOpen.value = false
+  }
+}
+
 const handleConfirmComplete = async () => {
   if (isConfirming.value || !session.value || session.value.confirmed || !countdownDone.value) {
     return
@@ -271,6 +282,7 @@ const handleExitPractice = () => {
       <ExercisePose
         :id="session.exercise.id"
         :category="session.exercise.category"
+        :step-index="displayedStepIndex"
         variant="practice"
       />
 
@@ -354,7 +366,7 @@ const handleExitPractice = () => {
           data-testid="btn-toggle-pause-exercise"
           class="inline-flex min-w-[126px] items-center justify-center gap-1.5 px-5 text-sm font-extrabold sm:min-w-[164px] sm:px-6 sm:text-base"
           :class="session.paused ? 'home-cta-primary' : 'home-cta-pause'"
-          @click="store.togglePauseExercise()"
+          @click="handleTogglePause"
         >
           <Play v-if="session.paused" class="h-4 w-4 shrink-0 fill-current" />
           <Pause v-else class="h-4 w-4 shrink-0" />
