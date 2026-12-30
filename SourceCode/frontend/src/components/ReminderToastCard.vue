@@ -85,6 +85,19 @@ const handleSnooze = async () => {
   }
 }
 
+const handleContinue = async () => {
+  if (isSubmitting.value) return
+  isSubmitting.value = true
+  try {
+    const ok = await store.skipAndContinue()
+    if (ok) {
+      showToast('已记 1 次跳过，下一轮专注已开始。', 'info')
+    }
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
 const handleSkip = async () => {
   if (isSubmitting.value) return
   isSubmitting.value = true
@@ -110,7 +123,7 @@ const handleSkip = async () => {
       data-testid="gentle-reminder-card"
       role="status"
       aria-live="polite"
-      class="sw-reminder-card fixed right-3 bottom-20 left-3 z-40 p-4 backdrop-blur-md sm:right-6 sm:bottom-6 sm:left-auto sm:w-[420px] sm:p-5"
+      class="sw-reminder-card fixed right-3 bottom-20 left-3 z-40 max-h-[calc(100dvh-6rem)] overflow-y-auto p-4 backdrop-blur-md sm:right-6 sm:bottom-6 sm:left-auto sm:w-[420px] sm:p-5"
     >
       <div class="flex items-start gap-3">
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
@@ -195,6 +208,19 @@ const handleSkip = async () => {
           <PlayCircle class="h-4 w-4" />
           接受并开始微运动
         </button>
+        <button
+          type="button"
+          data-testid="reminder-continue"
+          :disabled="isSubmitting"
+          class="sw-theme-tint-btn flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold active:scale-[0.99]"
+          @click="handleContinue"
+        >
+          <SkipForward class="h-4 w-4 shrink-0" />
+          <span>跳过并继续专注</span>
+        </button>
+        <p class="text-center text-xs text-slate-600">
+          立即开始下一轮 · 两种跳过均记 1 次，计入达标率分母
+        </p>
         <div class="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -214,7 +240,7 @@ const handleSkip = async () => {
             @click="handleSkip"
           >
             <SkipForward class="h-3.5 w-3.5 shrink-0" />
-            <span>跳过（不计完成）</span>
+            <span>仅跳过，不再计时</span>
           </button>
         </div>
       </div>

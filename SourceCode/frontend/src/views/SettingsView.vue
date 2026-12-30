@@ -99,16 +99,7 @@ const handleResetAppearance = () => {
 }
 
 const handleSwitchMode = async (target: 'demo' | 'normal') => {
-  if (store.isSwitchingMode.value || store.mode.value === target) return
   await store.setMode(target)
-  if (store.mode.value !== target) return
-  if (store.backendAvailable.value && store.backendDisconnected.value) return
-  showToast(
-    target === 'demo'
-      ? `已切换至演示模式（专注 ${store.settings.value.demoFocusSeconds} 秒 / 延后 ${store.settings.value.demoSnoozeSeconds} 秒 / 微运动 5 秒）`
-      : `已切换至正常模式（专注 ${store.settings.value.normalFocusMinutes} 分钟 / 延后 ${store.settings.value.normalSnoozeMinutes} 分钟）`,
-    'info'
-  )
 }
 
 const handleUpdateNormalFocus = async (minutes: number) => {

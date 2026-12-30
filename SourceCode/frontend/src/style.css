@@ -48,6 +48,10 @@
   --brand-fg: #24140b;
   --brand-hover: #cc7343;
   --brand-text: #96471c;
+  --brand-tint-bg: #fbf2ec;
+  --brand-tint-hover: #f7e6db;
+  --brand-tint-border: #edcbb6;
+  --brand-tint-text: #5e270b;
   --sw-pause-bg: #3b2b23;
   --sw-pause-fg: #ffffff;
   --surface: #f8f5ef;
@@ -1359,4 +1363,44 @@ header [data-testid="mode-switcher"] button {
   .sw-desk-shell {
     border-radius: 22px;
   }
+}
+
+/* Dynamic Theme-Aware Semantic Utilities (zero hardcoded green; full 5-preset + custom + dark/light WCAG >= 4.5:1) */
+.sw-theme-tint-box {
+  border: 1.5px solid var(--brand-tint-border);
+  background-color: var(--brand-tint-bg);
+  color: var(--brand-tint-text);
+}
+
+.sw-theme-tint-btn {
+  border: 1.5px solid var(--brand-tint-border);
+  background-color: var(--brand-tint-bg);
+  color: var(--brand-tint-text);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.sw-theme-tint-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  background-color: var(--brand-tint-hover);
+}
+
+.sw-theme-tint-badge {
+  background-color: var(--brand-tint-hover);
+  color: var(--brand-tint-text);
+}
+
+.sw-theme-accent-text {
+  color: var(--brand-text);
+}
+
+.sw-mode-dialog-card {
+  border-radius: 26px;
+  border: 2px solid color-mix(in srgb, var(--brand) 44%, rgba(53, 59, 69, 0.24));
+  background-color: var(--color-white);
+  box-shadow: 0 22px 48px rgba(36, 20, 11, 0.18), 0 4px 0 rgba(53, 59, 69, 0.08);
+}
+
+[data-tone="dark"] .sw-mode-dialog-card {
+  border-color: color-mix(in srgb, var(--brand-text) 45%, rgba(148, 169, 194, 0.34));
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.5);
 }

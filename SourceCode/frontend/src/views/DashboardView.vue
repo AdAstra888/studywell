@@ -39,6 +39,17 @@ const editingRecord = ref<ActivityRecord | null>(null)
 const confirmActionType = ref<'clear' | 'reset' | null>(null)
 const confirmSubmitting = ref(false)
 
+// Derive stable chronological focus ordinals (#1..#N) so session rows and reminder logs stay aligned
+const sessionNumbers = computed(() => {
+  const chronological = [...store.sessions.value]
+    .reverse()
+    .sort(
+      (a, b) =>
+        Date.parse(a.startedAt ?? a.createdAt) - Date.parse(b.startedAt ?? b.createdAt)
+    )
+  return new Map(chronological.map((s, index) => [s.id, index + 1]))
+})
+
 const confirmModalMeta = computed(() => {
   if (confirmActionType.value === 'clear') {
     if (store.isDemoMode.value) {
@@ -554,14 +565,15 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <span
-                  class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                  data-testid="session-ordinal-badge"
+                  class="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                   :class="
                     s.status === 'completed'
-                      ? 'bg-emerald-100 text-emerald-800'
+                      ? 'sw-theme-tint-badge'
                       : 'bg-amber-100 text-amber-800'
                   "
                 >
-                  {{ SESSION_STATUS_LABELS[s.status] }}
+                  专注 #{{ sessionNumbers.get(s.id) ?? '—' }} · {{ SESSION_STATUS_LABELS[s.status] }}
                 </span>
                 <span class="text-xs text-slate-400">
                   结束时间：{{ formatShanghaiDateTime(s.endedAt ?? s.createdAt) }}
@@ -616,8 +628,11 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
                   <Clock3 v-else class="h-3 w-3" />
                   {{ REMINDER_ACTION_LABELS[r.action] }}
                 </span>
-                <span class="text-xs text-slate-500">
-                  第 {{ r.roundNo }} 轮 · 第 {{ r.attemptNo }} 次提醒
+                <span data-testid="reminder-session-ordinal" class="text-xs text-slate-600">
+                  <strong class="sw-theme-accent-text font-bold">
+                    专注 #{{ sessionNumbers.get(r.sessionId) ?? '—' }}
+                  </strong>
+                  · 第 {{ r.attemptNo }} 次提醒
                 </span>
                 <span class="text-xs text-slate-400">
                   {{ formatShanghaiDateTime(r.triggeredAt) }}

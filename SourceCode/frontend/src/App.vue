@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Timer,
@@ -16,7 +16,7 @@ import {
   RefreshCw,
   Database,
 } from 'lucide-vue-next'
-import { useStudyWellStore } from '@/store/studywellStore'
+import { formatSecondsClock, useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
 import ReminderToastCard from '@/components/ReminderToastCard.vue'
 import ExerciseGuideModal from '@/components/ExerciseGuideModal.vue'
@@ -30,6 +30,8 @@ const { showToast } = useToast()
 
 const authModalOpen = ref(false)
 const retrying = ref(false)
+const modeSaveFailed = ref(false)
+const confirmingModeSwitch = ref(false)
 
 const baseNavItems = [
   { path: '/', name: 'focus', label: '专注计时', shortLabel: '专注', icon: Timer },
@@ -63,17 +65,58 @@ const persistenceModeShortLabel = computed(() => {
 })
 
 const handleToggleMode = async (target: 'demo' | 'normal') => {
-  if (store.isSwitchingMode.value || store.mode.value === target) return
   await store.setMode(target)
-  if (store.mode.value !== target) return
+}
+
+const handleConfirmModeSwitch = async () => {
+  if (confirmingModeSwitch.value) return
+  confirmingModeSwitch.value = true
+  try {
+    const ok = await store.confirmModeSwitch()
+    modeSaveFailed.value = !ok
+  } finally {
+    confirmingModeSwitch.value = false
+  }
+}
+
+const handleCancelModeSwitch = async () => {
+  if (confirmingModeSwitch.value) return
+  modeSaveFailed.value = false
+  await store.cancelModeSwitch()
+}
+
+const handleModeDialogKeydown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && store.pendingSwitch.value) {
+    e.preventDefault()
+    void handleCancelModeSwitch()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleModeDialogKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleModeDialogKeydown)
+})
+
+watch(store.pendingSwitch, () => {
+  modeSaveFailed.value = false
+})
+
+watch(store.mode, (target) => {
   if (store.backendAvailable.value && store.backendDisconnected.value) return
+  if (store.lastModeSwitchRestoredParked.value || store.phase.value === 'paused') {
+    showToast('已找回上一轮进度，请在专注计时页手动继续。', 'success')
+    return
+  }
   showToast(
     target === 'demo'
       ? `已切换至「演示模式」：专注 ${store.settings.value.demoFocusSeconds} 秒 / 延后 ${store.settings.value.demoSnoozeSeconds} 秒 / 微运动 5 秒`
       : `已切换至「正常模式」：真实时长（专注 ${store.settings.value.normalFocusMinutes} 分钟 / 延后 ${store.settings.value.normalSnoozeMinutes} 分钟），与示例数据完全隔离`,
     'info'
   )
-}
+})
 
 const handleQuickResetDemo = async () => {
   const ok = await store.resetDemoDataOnly()
@@ -373,6 +416,66 @@ const handleRetryConnection = async () => {
       @close="authModalOpen = false"
       @authenticated="(msg) => showToast(msg, 'success')"
     />
+
+    <!-- Mode Switch Save-Progress Confirmation Modal -->
+    <Transition name="fade-slide">
+      <div
+        v-if="store.pendingSwitch.value"
+        data-testid="mode-confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="switch-title"
+        aria-describedby="switch-note"
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-3 backdrop-blur-xs sm:items-center sm:p-4"
+        @click.self="handleCancelModeSwitch"
+      >
+        <div class="sw-mode-dialog-card w-full max-w-[420px] p-5 text-slate-800 sm:p-6">
+          <h2 id="switch-title" class="text-lg font-extrabold tracking-tight text-slate-900">
+            保存本轮进度再切换？
+          </h2>
+          <div class="sw-theme-tint-box my-4 flex items-center justify-between rounded-2xl px-4 py-3.5 text-sm font-semibold">
+            <span>
+              已专注
+              <b data-testid="mode-confirm-elapsed" class="ml-1 font-mono text-base tabular-nums">
+                {{ formatSecondsClock(store.currentSession.value?.elapsedFocusSeconds ?? 0) }}
+              </b>
+            </span>
+            <span>
+              剩余
+              <b data-testid="mode-confirm-remaining" class="ml-1 font-mono text-base tabular-nums">
+                {{ formatSecondsClock(store.focusRemainingSeconds.value) }}
+              </b>
+            </span>
+          </div>
+          <p id="switch-note" class="text-sm leading-6 text-slate-600">
+            切换到{{ store.pendingSwitch.value.target === 'normal' ? '正常' : '演示' }}模式后，本轮会按当前账号与模式保存在此浏览器中。切回来时计时保持暂停，由你决定何时继续。
+          </p>
+          <p v-if="modeSaveFailed" role="alert" class="mt-2.5 text-sm font-medium text-rose-700">
+            进度保存失败，暂未切换。请检查浏览器存储权限。
+          </p>
+          <div class="mt-5 flex items-center gap-3">
+            <button
+              type="button"
+              data-testid="mode-cancel"
+              :disabled="confirmingModeSwitch"
+              class="min-h-[44px] rounded-2xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              @click="handleCancelModeSwitch"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              data-testid="mode-confirm"
+              :disabled="confirmingModeSwitch"
+              class="sw-brand-solid min-h-[44px] flex-1 rounded-2xl px-5 py-2.5 text-sm font-bold shadow-xs transition disabled:opacity-60"
+              @click="handleConfirmModeSwitch"
+            >
+              {{ confirmingModeSwitch ? '保存中...' : '保存并切换' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
 
     <!-- Global Toasts -->
     <ToastContainer />

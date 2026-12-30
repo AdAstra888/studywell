@@ -302,6 +302,10 @@ const backendDisconnected = computed(
 const backendErrorMessage = ref<string>('')
 const isHydrating = ref<boolean>(false)
 const isSwitchingMode = ref<boolean>(false)
+const pendingSwitch = ref<{ target: AppMode; wasRunning: boolean } | null>(null)
+const lastModeSwitchRestoredParked = ref<boolean>(false)
+let modeSwitchConfirmInFlight = false
+let skipAndContinueInFlight = false
 
 const authUser = ref<AuthUser | null>(null)
 const isAdmin = computed(() => authUser.value?.role === 'admin')
@@ -1267,6 +1271,31 @@ function applySilentPersistedState(saved: PersistedTimerState | null): Promise<v
   return Promise.resolve()
 }
 
+function parkedFocusKey(targetMode: AppMode, userId: string): string {
+  return `${prefixFor(targetMode)}pausedFocus:${userId}`
+}
+
+function forgetParked(targetMode: AppMode, userId?: string): void {
+  const uid = userId ?? activeUserIdFor(targetMode)
+  removeRaw(parkedFocusKey(targetMode, uid))
+}
+
+function readParkedFocus(targetMode: AppMode, userId: string): StudySession | null {
+  const saved = readJsonStrict<StudySession | null>(parkedFocusKey(targetMode, userId), null)
+  if (
+    !saved ||
+    saved.source !== targetMode ||
+    saved.status !== 'paused' ||
+    !Number.isInteger(saved.plannedFocusSeconds) ||
+    !Number.isInteger(saved.elapsedFocusSeconds) ||
+    saved.elapsedFocusSeconds < 0 ||
+    saved.elapsedFocusSeconds >= saved.plannedFocusSeconds
+  ) {
+    return null
+  }
+  return saved
+}
+
 function restorePreferences(): Promise<void> {
   checkPermission()
   notificationEnabled.value =
@@ -1276,14 +1305,47 @@ function restorePreferences(): Promise<void> {
   const scopeMode = mode.value
   const scopeUserId = currentActiveUserId()
   const saved = readPersistedTimerState(scopeMode, scopeUserId)
-  if (!saved) return Promise.resolve()
+  const parked = readParkedFocus(scopeMode, scopeUserId)
+
+  if (!saved) {
+    if (!parked) return Promise.resolve()
+    const existingParked = sessions.value.find((s) => s.id === parked.id)
+    if (
+      (backendAvailable.value && !existingParked) ||
+      existingParked?.status === 'completed' ||
+      existingParked?.status === 'ended'
+    ) {
+      forgetParked(scopeMode, scopeUserId)
+      return Promise.resolve()
+    }
+    const restoredSession = existingParked
+      ? {
+          ...existingParked,
+          status: 'paused' as const,
+          elapsedFocusSeconds: parked.elapsedFocusSeconds,
+        }
+      : parked
+    const remaining = Math.max(1, restoredSession.plannedFocusSeconds - restoredSession.elapsedFocusSeconds)
+    runTargetEndAtMs = null
+    runPlannedSeconds = restoredSession.plannedFocusSeconds
+    currentSession.value = restoredSession
+    focusRemainingSeconds.value = remaining
+    activeReminder.value = null
+    reminderPopupVisible.value = false
+    phase.value = 'paused'
+    return Promise.resolve()
+  }
 
   // Validate against loaded sessions & reminders
   const existingSession = sessions.value.find((s) => s.id === saved.sessionId)
   if (backendAvailable.value && !existingSession && !saved.needsBackendCreateSync) {
     // Session was cleared or deleted on backend
     clearPersistedTimerState(scopeMode, scopeUserId)
+    if (parked?.id === saved.sessionId) forgetParked(scopeMode, scopeUserId)
     return Promise.resolve()
+  }
+  if (existingSession?.status === 'ended' || existingSession?.status === 'completed') {
+    if (parked?.id === saved.sessionId) forgetParked(scopeMode, scopeUserId)
   }
   if (existingSession?.status === 'ended') {
     clearPersistedTimerState(scopeMode, scopeUserId)
@@ -1507,6 +1569,7 @@ async function completeFocusSessionIdempotently(
         }
       }
 
+      forgetParked(scopeMode, scopeUserId)
       clearTick()
       runTargetEndAtMs = null
       snoozeTargetEndAtMs = null
@@ -1828,8 +1891,12 @@ export function useStudyWellStore() {
   }
 
   // Mode switching (strictly isolated namespaces, atomic UI commit with zero mismatched frames)
-  const setMode = async (nextMode: AppMode): Promise<void> => {
+  const applyMode = async (nextMode: AppMode): Promise<void> => {
     if (isSwitchingMode.value || mode.value === nextMode) return
+
+    const targetUid = activeUserIdFor(nextMode)
+    const hadParked = readParkedFocus(nextMode, targetUid) !== null
+    lastModeSwitchRestoredParked.value = false
 
     // Immediately stop old mode's tick callback without touching its persisted localStorage timer state
     resetInFlightTimerState()
@@ -1838,6 +1905,9 @@ export function useStudyWellStore() {
       mode.value = nextMode
       writeRaw(ACTIVE_MODE_KEY, nextMode)
       loadLocalModeData(nextMode)
+      if (hadParked && phase.value === 'paused' && currentSession.value) {
+        lastModeSwitchRestoredParked.value = true
+      }
       return
     }
 
@@ -1849,11 +1919,64 @@ export function useStudyWellStore() {
     const mySwitchSeq = ++modeSwitchSeq
     isSwitchingMode.value = true
     try {
-      await hydrateFromBackend(nextMode)
+      const ok = await hydrateFromBackend(nextMode)
+      if (ok && hadParked && phase.value === 'paused' && currentSession.value) {
+        lastModeSwitchRestoredParked.value = true
+      }
     } finally {
       if (mySwitchSeq === modeSwitchSeq) {
         isSwitchingMode.value = false
       }
+    }
+  }
+
+  const setMode = async (target: AppMode): Promise<void> => {
+    if (isSwitchingMode.value || mode.value === target || pendingSwitch.value) return
+    if (phase.value === 'running' || phase.value === 'paused') {
+      if (backendAvailable.value && !requireBackendOnline()) return
+      const wasRunning = phase.value === 'running'
+      if (wasRunning) {
+        const pausedOk = await pauseFocus()
+        if (!pausedOk) return
+      }
+      pendingSwitch.value = { target, wasRunning }
+      return
+    }
+    await applyMode(target)
+  }
+
+  const cancelModeSwitch = async (): Promise<void> => {
+    const resume = pendingSwitch.value?.wasRunning ?? false
+    pendingSwitch.value = null
+    if (resume && phase.value === 'paused') {
+      await resumeFocus()
+    }
+  }
+
+  const confirmModeSwitch = async (): Promise<boolean> => {
+    if (modeSwitchConfirmInFlight || isSwitchingMode.value) return false
+    const request = pendingSwitch.value
+    if (!request || phase.value !== 'paused' || !currentSession.value) return false
+    if (backendAvailable.value && !requireBackendOnline()) return false
+    modeSwitchConfirmInFlight = true
+    try {
+      const scopeMode = mode.value
+      const scopeUserId = currentActiveUserId()
+      const snapshot: StudySession = {
+        ...currentSession.value,
+        status: 'paused',
+      }
+      try {
+        window.localStorage.setItem(parkedFocusKey(scopeMode, scopeUserId), JSON.stringify(snapshot))
+      } catch {
+        // Leave confirmation modal open so the user can cancel without losing the timer
+        return false
+      }
+      pendingSwitch.value = null
+      await applyMode(request.target)
+      return true
+    } finally {
+      modeSwitchConfirmInFlight = false
     }
   }
 
@@ -1912,6 +2035,7 @@ export function useStudyWellStore() {
 
       const scopeMode = mode.value
       const scopeUserId = currentActiveUserId()
+      forgetParked(scopeMode, scopeUserId)
       const startedMs = Date.now()
       const nowIso = new Date(startedMs).toISOString()
       const planned = plannedSecondsForCurrentMode()
@@ -2119,6 +2243,7 @@ export function useStudyWellStore() {
     currentSession.value = resumedSession
     focusRemainingSeconds.value = remaining
     phase.value = 'running'
+    forgetParked(scopeMode, scopeUserId)
 
     writePersistedTimerState({
       version: 1,
@@ -2217,6 +2342,7 @@ export function useStudyWellStore() {
     }
 
     clearPersistedTimerState(mode.value, currentActiveUserId())
+    forgetParked(mode.value, currentActiveUserId())
     resetInFlightTimerState()
     syncIdleClock()
     return saved
@@ -2299,6 +2425,7 @@ export function useStudyWellStore() {
     snoozeTargetEndAtMs = null
     currentSession.value = savedSession
     upsertSessionLocal(savedSession)
+    forgetParked(scopeMode, scopeUserId)
 
     const claimKey = `${savedSession.id}:1:1`
     writeReminderClaim(
@@ -2407,9 +2534,27 @@ export function useStudyWellStore() {
     const res = await recordReminderAction(reminder, 'skip')
     if (!res.ok || !res.created || activeReminder.value !== reminder) return false
     clearPersistedTimerState(mode.value, currentActiveUserId())
+    forgetParked(mode.value, currentActiveUserId())
     resetInFlightTimerState()
     syncIdleClock()
     return res.created
+  }
+
+  /**
+   * Async-safe skip-and-continue: sequentially awaits exactly 1 skip log,
+   * then immediately starts 1 fresh focus session, protected against rapid multi-clicks.
+   */
+  const skipAndContinue = async (): Promise<boolean> => {
+    if (skipAndContinueInFlight || isSwitchingMode.value) return false
+    if (phase.value !== 'reminding' || !activeReminder.value) return false
+    skipAndContinueInFlight = true
+    try {
+      const skipped = await skipReminder()
+      if (!skipped) return false
+      return await startFocus()
+    } finally {
+      skipAndContinueInFlight = false
+    }
   }
 
   const acceptReminderAndStartExercise = async (exerciseId?: string): Promise<boolean> => {
@@ -2711,8 +2856,11 @@ export function useStudyWellStore() {
     )
     if (activeReminder.value?.sessionId === id || currentSession.value?.id === id) {
       clearPersistedTimerState(mode.value, currentActiveUserId())
+      forgetParked(mode.value, currentActiveUserId())
       resetInFlightTimerState()
       syncIdleClock()
+    } else if (readParkedFocus(mode.value, currentActiveUserId())?.id === id) {
+      forgetParked(mode.value, currentActiveUserId())
     }
     sessions.value = sessions.value.filter((s) => s.id !== id)
     reminders.value = reminders.value.filter((r) => r.sessionId !== id)
@@ -2843,6 +2991,7 @@ export function useStudyWellStore() {
       try {
         await resetUserDataApi(targetUid, 'demo', 'reseed')
         forgetDelay('demo')
+        forgetParked('demo', targetUid)
         clearPersistedTimerState('demo', targetUid)
         clearReminderClaims('demo', targetUid)
         if (mode.value === 'demo') {
@@ -2863,6 +3012,7 @@ export function useStudyWellStore() {
     writeJson(keyFor('demo', 'sessions'), clone(INITIAL_DEMO_SESSIONS))
     writeJson(keyFor('demo', 'reminders'), clone(INITIAL_DEMO_REMINDERS))
     forgetDelay('demo')
+    forgetParked('demo', targetUid)
     clearPersistedTimerState('demo', targetUid)
     clearReminderClaims('demo', targetUid)
     writeJson(keyFor('demo', 'activities'), clone(INITIAL_DEMO_RECORDS))
@@ -2883,6 +3033,7 @@ export function useStudyWellStore() {
       try {
         await resetUserDataApi(targetUid, targetMode, 'clear')
         forgetDelay(targetMode)
+        forgetParked(targetMode, targetUid)
         clearPersistedTimerState(targetMode, targetUid)
         clearReminderClaims(targetMode, targetUid)
         if (mode.value === targetMode) {
@@ -2906,6 +3057,7 @@ export function useStudyWellStore() {
     writeJson(keyFor(targetMode, 'sessions'), [])
     writeJson(keyFor(targetMode, 'reminders'), [])
     forgetDelay(targetMode)
+    forgetParked(targetMode, targetUid)
     clearPersistedTimerState(targetMode, targetUid)
     clearReminderClaims(targetMode, targetUid)
     writeJson(keyFor(targetMode, 'activities'), [])
@@ -2982,6 +3134,7 @@ export function useStudyWellStore() {
       throw new ApiClientError(0, 'SERVICE_UNAVAILABLE', SERVICE_UNAVAILABLE_MESSAGE)
     }
     const res = await loginAccount({ username, password })
+    pendingSwitch.value = null
     authUser.value = res.user
     resetInFlightTimerState()
     await hydrateFromBackend()
@@ -2997,6 +3150,7 @@ export function useStudyWellStore() {
       throw new ApiClientError(0, 'SERVICE_UNAVAILABLE', SERVICE_UNAVAILABLE_MESSAGE)
     }
     const res = await registerAccount({ username, password, displayName })
+    pendingSwitch.value = null
     authUser.value = res.user
     resetInFlightTimerState()
     await hydrateFromBackend()
@@ -3009,6 +3163,7 @@ export function useStudyWellStore() {
     } catch {
       // Even if logout call fails due to disconnect, clear client identity cleanly
     }
+    pendingSwitch.value = null
     authUser.value = null
     resetInFlightTimerState()
     if (backendOnline.value) {
@@ -3207,6 +3362,11 @@ export function useStudyWellStore() {
     findExerciseById,
     getExerciseCountdownSeconds,
     setMode,
+    pendingSwitch,
+    lastModeSwitchRestoredParked,
+    confirmModeSwitch,
+    cancelModeSwitch,
+    skipAndContinue,
     updateSettings,
     startFocus,
     pauseFocus,
