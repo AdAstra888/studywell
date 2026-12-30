@@ -93,14 +93,18 @@ const stepState = (idx: number): 'done' | 'active' | 'upcoming' => {
 const statusBadgeText = computed(() => {
   if (!session.value) return ''
   const total = allocatedSteps.value.length
-  if (countdownDone.value) return '倒计时归零 · 待手动确认'
+  const stepDur = displayedStep.value ? `${displayedStep.value.durationSeconds}秒` : ''
+  if (countdownDone.value) return '倒计时归零 · 请确认打卡'
   if (session.value.paused) {
-    return `第 ${activeStepIndex.value + 1}/${total} 步 · 已暂停`
+    if (isReviewingOtherStep.value && reviewStepIndex.value !== null) {
+      return `已暂停 · 回看第 ${reviewStepIndex.value + 1}/${total} 步（${stepDur}）`
+    }
+    return `已暂停 · 第 ${activeStepIndex.value + 1}/${total} 步`
   }
   if (isReviewingOtherStep.value && reviewStepIndex.value !== null) {
-    return `回看第 ${reviewStepIndex.value + 1}/${total} 步 · 跟练中`
+    return `回看第 ${reviewStepIndex.value + 1}/${total} 步（${stepDur}）`
   }
-  return `第 ${activeStepIndex.value + 1}/${total} 步 · 跟练中`
+  return `第 ${activeStepIndex.value + 1}/${total} 步 · 本步 ${stepDur}`
 })
 
 const handleSelectStepForReview = (idx: number) => {
@@ -177,13 +181,13 @@ const handleExitPractice = () => {
     :data-paused="session.paused ? 'true' : 'false'"
     :data-done="countdownDone ? 'true' : 'false'"
   >
-    <!-- Top Practice Bar: Exit | Exercise Meta | Step Pills (desktop) -->
+    <!-- Serene Top Practice Bar: Light Exit | Lightweight Exercise Title + Soft Meta | Step Pills (desktop) -->
     <div class="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-      <div class="flex min-w-0 items-center gap-2 sm:gap-3">
+      <div class="flex min-w-0 items-center gap-2.5 sm:gap-3">
         <button
           type="button"
           data-testid="btn-exit-practice"
-          class="micro-pill-btn micro-pill-btn--outline inline-flex shrink-0 items-center gap-1.5 px-3.5 text-xs font-bold sm:px-4 sm:text-sm"
+          class="micro-pill-btn micro-pill-btn--ghost inline-flex shrink-0 items-center gap-1.5 px-3.5 text-xs font-bold sm:px-4 sm:text-sm"
           @click="handleExitPractice"
         >
           <ArrowLeft class="h-4 w-4 shrink-0" />
@@ -205,7 +209,7 @@ const handleExitPractice = () => {
           </span>
           <span
             data-testid="practice-total-duration"
-            class="micro-meta-pill"
+            class="micro-dur-text"
           >
             <template v-if="store.isDemoMode.value">
               演示 {{ session.totalSeconds }}秒 · 原{{ session.exercise.durationSeconds }}秒
@@ -213,9 +217,6 @@ const handleExitPractice = () => {
             <template v-else>
               {{ session.totalSeconds }}秒
             </template>
-          </span>
-          <span class="micro-posture-pill hidden md:inline-flex" :class="{ 'is-expand': !poseMeta.quiet }">
-            {{ poseMeta.postureBadge }}
           </span>
         </div>
       </div>
@@ -282,8 +283,8 @@ const handleExitPractice = () => {
       </button>
     </nav>
 
-    <!-- Centered Calm Large Illustration -->
-    <div class="mt-1.5 flex flex-1 flex-col items-center justify-center sm:mt-4">
+    <!-- Centered Serene Hero: Hand-Drawn Sticker + Large Clock + Single Merged Status + Borderless Cue -->
+    <div class="mt-2 flex flex-1 flex-col items-center justify-center sm:mt-5">
       <ExercisePose
         :id="session.exercise.id"
         :category="session.exercise.category"
@@ -291,11 +292,11 @@ const handleExitPractice = () => {
         variant="practice"
       />
 
-      <!-- Countdown Clock + Live Status Pill -->
-      <div class="mt-1.5 flex flex-wrap items-center justify-center gap-2 sm:mt-3.5 sm:gap-3.5">
+      <!-- Prominent Tabular Clock + Single Merged Soft Status Pill -->
+      <div class="mt-2 flex flex-wrap items-center justify-center gap-2.5 sm:mt-4 sm:gap-3.5">
         <p
           data-testid="exercise-countdown-clock"
-          class="font-mono text-[34px] leading-none font-extrabold tracking-tight text-slate-900 tabular-nums sm:text-[52px]"
+          class="font-mono text-[38px] leading-none font-extrabold tracking-tight text-slate-900 tabular-nums sm:text-[54px]"
         >
           {{ formatSecondsClock(session.remainingSeconds) }}
         </p>
@@ -313,8 +314,8 @@ const handleExitPractice = () => {
         </span>
       </div>
 
-      <!-- Synced Progress Track -->
-      <div class="mt-1.5 h-1.5 w-full max-w-md overflow-hidden rounded-full bg-slate-200/80 sm:mt-3 sm:h-2">
+      <!-- Whisper-Thin Synced Progress Track -->
+      <div class="mt-2 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-slate-200/75 sm:mt-3">
         <div
           data-testid="practice-progress-bar"
           class="h-full rounded-full transition-[width] duration-300"
@@ -323,43 +324,38 @@ const handleExitPractice = () => {
         ></div>
       </div>
 
-      <!-- Active / Reviewed Step Cue Capsule -->
+      <!-- Borderless Serene Centered Step Instruction (zero heavy card box) -->
       <div
         v-if="displayedStep"
         data-testid="practice-step-cue"
         :data-displayed-step-index="displayedStep.index"
-        class="micro-cue-box mt-1.5 w-full max-w-xl px-3 py-1.5 text-center sm:mt-3.5 sm:px-5 sm:py-2.5"
+        class="micro-cue-clean mt-2 flex w-full max-w-lg flex-col items-center px-3 py-1 text-center sm:mt-3.5"
       >
-        <div class="flex flex-wrap items-center justify-center gap-1.5 text-xs font-bold sm:text-sm">
-          <span class="micro-cue-step-tag">
-            {{ isReviewingOtherStep ? '回看' : '当前' }}第 {{ displayedStep.index + 1 }} 步 · {{ displayedStep.durationSeconds }}秒
-          </span>
-          <button
-            v-if="isReviewingOtherStep"
-            type="button"
-            data-testid="btn-return-live-step"
-            class="micro-return-live-btn"
-            @click="handleReturnLiveStep"
-          >
-            回到当前步
-          </button>
-        </div>
-        <p class="mt-0.5 text-xs leading-snug font-semibold text-slate-800 sm:mt-1 sm:text-sm sm:leading-relaxed">
+        <p class="text-[13px] leading-relaxed font-semibold text-slate-800 sm:text-[15px]">
           {{ displayedStep.text }}
         </p>
+        <button
+          v-if="isReviewingOtherStep"
+          type="button"
+          data-testid="btn-return-live-step"
+          class="micro-return-live-btn mt-1.5"
+          @click="handleReturnLiveStep"
+        >
+          回到当前步
+        </button>
       </div>
     </div>
 
-    <!-- Primary Practice Controls Row (always fits mobile 360/390/430 first screen) -->
+    <!-- Primary Practice Controls Row: Exact Home Focus Pause/Primary CTA + Light Secondary Pills -->
     <div
       data-testid="practice-controls-row"
-      class="mt-2 flex flex-wrap items-center justify-center gap-2 sm:mt-5 sm:gap-3"
+      class="mt-2.5 flex flex-wrap items-center justify-center gap-2 sm:mt-5 sm:gap-3"
     >
       <template v-if="!countdownDone">
         <button
           type="button"
           data-testid="btn-review-prev-step"
-          class="micro-pill-btn micro-pill-btn--outline inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold sm:min-w-[132px] sm:px-4 sm:text-sm"
+          class="micro-pill-btn micro-pill-btn--ghost inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold sm:min-w-[128px] sm:px-4 sm:text-sm"
           @click="handleReviewPrevStep"
         >
           <RotateCcw class="h-4 w-4 shrink-0" />
@@ -369,7 +365,7 @@ const handleExitPractice = () => {
         <button
           type="button"
           data-testid="btn-toggle-pause-exercise"
-          class="inline-flex min-w-[126px] items-center justify-center gap-1.5 px-5 text-sm font-extrabold sm:min-w-[164px] sm:px-6 sm:text-base"
+          class="inline-flex min-w-[132px] items-center justify-center gap-1.5 px-5 text-sm font-extrabold sm:min-w-[168px] sm:px-7 sm:text-base"
           :class="session.paused ? 'home-cta-primary' : 'home-cta-pause'"
           @click="handleTogglePause"
         >
@@ -382,7 +378,7 @@ const handleExitPractice = () => {
           type="button"
           data-testid="btn-open-step-review"
           :aria-expanded="reviewDrawerOpen"
-          class="micro-pill-btn micro-pill-btn--tinted inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold sm:min-w-[132px] sm:px-4 sm:text-sm"
+          class="micro-pill-btn micro-pill-btn--ghost inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold sm:min-w-[128px] sm:px-4 sm:text-sm"
           @click="handleToggleReviewDrawer"
         >
           <ListChecks class="h-4 w-4 shrink-0" />
@@ -407,7 +403,7 @@ const handleExitPractice = () => {
           type="button"
           data-testid="btn-open-step-review"
           :aria-expanded="reviewDrawerOpen"
-          class="micro-pill-btn micro-pill-btn--tinted inline-flex items-center justify-center gap-1.5 px-4 text-xs font-bold sm:text-sm"
+          class="micro-pill-btn micro-pill-btn--ghost inline-flex items-center justify-center gap-1.5 px-4 text-xs font-bold sm:text-sm"
           @click="handleToggleReviewDrawer"
         >
           <ListChecks class="h-4 w-4 shrink-0" />

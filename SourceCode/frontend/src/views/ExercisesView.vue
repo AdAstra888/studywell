@@ -98,8 +98,8 @@ const handleStartPractice = (item: ExerciseItem) => {
 <template>
   <section
     data-testid="micro-desk-canvas"
-    class="micro-desk-canvas px-4 py-4 sm:px-6 sm:py-5"
-    :class="{ 'is-practice-calm': isPracticing }"
+    class="micro-desk-canvas"
+    :class="isPracticing ? 'is-practice-calm px-4 py-4 sm:px-7 sm:py-6' : 'px-5 py-5 sm:px-8 sm:py-7'"
   >
     <!-- Warm dotted desk paper layer (fades out cleanly in calm practice mode) -->
     <div
@@ -114,7 +114,7 @@ const handleStartPractice = (item: ExerciseItem) => {
 
     <!-- A-Edition Six-Card Sticker Grid Selection View -->
     <div v-else class="relative z-10 space-y-4">
-      <!-- Top Toolbar -->
+      <!-- Header: Lightweight Category + Real Duration + Subtle Posture -->
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2.5">
           <h1 class="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
@@ -123,7 +123,7 @@ const handleStartPractice = (item: ExerciseItem) => {
           <span
             v-if="durationSummaryLabel"
             data-testid="micro-duration-range"
-            class="micro-meta-pill"
+            class="micro-soft-chip"
           >
             {{ durationSummaryLabel }}
           </span>
@@ -233,11 +233,11 @@ const handleStartPractice = (item: ExerciseItem) => {
         当前仅显示安静坐姿动作（共 {{ filteredExercises.length }} 项），已排除含轻度展臂与轻拍的肩背拉伸。
       </p>
 
-      <!-- Six-Card Sticker Grid (3x2 on desktop, 2-col on tablet, 1-col on mobile) -->
+      <!-- Six-Card Sticker Grid (generous dotted whitespace between cards) -->
       <div
         v-if="filteredExercises.length > 0"
         data-testid="micro-cards-grid"
-        class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6"
       >
         <article
           v-for="item in filteredExercises"
@@ -248,9 +248,9 @@ const handleStartPractice = (item: ExerciseItem) => {
           class="micro-sticker-card"
           :class="{ 'is-featured': item.id === recommendedExerciseId }"
         >
-          <!-- Card Header: Category + Real Duration + Quiet/Arm-lift Badge -->
+          <!-- Lightweight Borderless Top Row: Pastel Category + Clean Duration | Subtle Posture -->
           <div class="flex items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-2">
               <span
                 class="micro-cat-pill"
                 :class="`micro-cat-pill--${item.category}`"
@@ -259,7 +259,7 @@ const handleStartPractice = (item: ExerciseItem) => {
               </span>
               <span
                 data-testid="card-duration-pill"
-                class="micro-meta-pill"
+                class="micro-dur-text"
               >
                 <template v-if="store.isDemoMode.value">
                   演示 {{ item.demoDurationSeconds }}秒 · 原{{ item.durationSeconds }}秒
@@ -271,15 +271,15 @@ const handleStartPractice = (item: ExerciseItem) => {
             </div>
 
             <span
-              class="micro-posture-pill inline-flex shrink-0"
+              class="micro-posture-tag inline-flex shrink-0"
               :class="{ 'is-expand': !isQuietExercise(item) }"
             >
               {{ getPoseMeta(item).postureBadge }}
             </span>
           </div>
 
-          <!-- Centered Exist-Style Vector Sticker -->
-          <div class="my-2 flex flex-1 items-center justify-center">
+          <!-- Centered Organic Hand-Drawn White-Fill Sticker -->
+          <div class="my-3 flex flex-1 items-center justify-center">
             <ExercisePose :id="item.id" :category="item.category" variant="card" />
           </div>
 
@@ -291,7 +291,7 @@ const handleStartPractice = (item: ExerciseItem) => {
               </h2>
               <span
                 v-if="!item.isBuiltIn"
-                class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-900"
+                class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900"
               >
                 本地新增
               </span>
@@ -301,15 +301,15 @@ const handleStartPractice = (item: ExerciseItem) => {
             </p>
           </div>
 
-          <!-- Card Footer CTA -->
-          <div class="mt-3.5 flex items-center gap-2">
+          <!-- Card Footer CTA: Primary Home-Style Pill on Featured Card, Compact Airy Pill on Others -->
+          <div class="mt-4 flex items-center justify-center gap-2">
             <button
               type="button"
               data-testid="btn-start-exercise-card"
               :data-exercise-id="item.id"
               :disabled="store.phase.value !== 'idle'"
-              class="micro-card-cta flex flex-1 items-center justify-center gap-1.5"
-              :class="item.id === recommendedExerciseId ? 'is-primary' : 'is-tinted'"
+              class="micro-card-cta inline-flex items-center justify-center gap-1.5"
+              :class="item.id === recommendedExerciseId ? 'is-primary' : 'is-subtle'"
               @click="handleStartPractice(item)"
             >
               <Play class="h-3.5 w-3.5 shrink-0 fill-current" />

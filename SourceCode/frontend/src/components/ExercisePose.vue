@@ -93,15 +93,26 @@ const callouts = computed(
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <!-- Subtle circular dashed framing aura in practice mode -->
+        <!-- Organic hand-drawn white sticker backing aura in practice mode (no mechanical dashed box) -->
         <circle
           v-if="isPractice"
           cx="130"
           cy="90"
-          r="76"
+          r="74"
           stroke="var(--sw-sticker-guide)"
-          stroke-width="1.6"
-          stroke-dasharray="4 6"
+          stroke-width="1.5"
+          stroke-dasharray="3 8"
+          opacity="0.72"
+        />
+        <!-- Tiny Home-style 4-point stationery sparkle accent in practice mode -->
+        <path
+          v-if="isPractice"
+          d="M214 26 C215.5 32 218 34.5 224 36 C218 37.5 215.5 40 214 46 C212.5 40 210 37.5 204 36 C210 34.5 212.5 32 214 26 Z"
+          fill="var(--sw-sticker-fill)"
+          stroke="var(--sw-sticker-ink)"
+          stroke-width="2.6"
+          stroke-linejoin="round"
+          opacity="0.85"
         />
 
         <!-- ================================================================
