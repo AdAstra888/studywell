@@ -34,6 +34,14 @@ const activeListTab = ref<'activities' | 'sessions' | 'reminders'>('activities')
 const editorOpen = ref(false)
 const editingRecord = ref<ActivityRecord | null>(null)
 
+// roundNo belongs to one session. Derive a separate ordinal from the recorded
+// sessions so old logs, seeded data and snoozed attempts share the same labels.
+const sessionNumbers = computed(() => {
+  const chronological = [...store.sessions.value].reverse()
+    .sort((a, b) => Date.parse(a.startedAt ?? a.createdAt) - Date.parse(b.startedAt ?? b.createdAt))
+  return new Map(chronological.map((s, index) => [s.id, index + 1]))
+})
+
 const hasTrendData = computed(() => store.overallSummary.value.hasAny7dData)
 const hasCompletedDistribution = computed(() => store.categoryDistribution.value.length > 0)
 
@@ -479,7 +487,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
                       : 'bg-amber-100 text-amber-800'
                   "
                 >
-                  {{ SESSION_STATUS_LABELS[s.status] }}
+                  专注 #{{ sessionNumbers.get(s.id) }} · {{ SESSION_STATUS_LABELS[s.status] }}
                 </span>
                 <span class="text-xs text-slate-400">
                   结束时间：{{ formatShanghaiDateTime(s.endedAt ?? s.createdAt) }}
@@ -535,7 +543,8 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
                   {{ REMINDER_ACTION_LABELS[r.action] }}
                 </span>
                 <span class="text-xs text-slate-500">
-                  第 {{ r.roundNo }} 轮 · 第 {{ r.attemptNo }} 次提醒
+                  <strong class="text-emerald-800">专注 #{{ sessionNumbers.get(r.sessionId) ?? '—' }}</strong>
+                  · 第 {{ r.attemptNo }} 次提醒
                 </span>
                 <span class="text-xs text-slate-400">
                   {{ formatShanghaiDateTime(r.triggeredAt) }}

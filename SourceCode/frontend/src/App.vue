@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Timer,
@@ -10,7 +10,7 @@ import {
   Sparkles,
   Leaf,
 } from 'lucide-vue-next'
-import { useStudyWellStore } from '@/store/studywellStore'
+import { formatSecondsClock, useStudyWellStore } from '@/store/studywellStore'
 import { useToast } from '@/composables/useToast'
 import ReminderToastCard from '@/components/ReminderToastCard.vue'
 import ExerciseGuideModal from '@/components/ExerciseGuideModal.vue'
@@ -30,16 +30,29 @@ const navItems = [
 
 const currentName = computed(() => String(route.name ?? 'focus'))
 
-const handleToggleMode = (target: 'demo' | 'normal') => {
-  if (store.mode.value === target) return
-  store.setMode(target)
+const handleToggleMode = store.setMode
+const modeDialog = ref<HTMLDialogElement | null>(null)
+const saveFailed = ref(false)
+const confirmSwitch = () => {
+  saveFailed.value = !store.confirmModeSwitch()
+}
+watch(store.pendingSwitch, request => {
+  saveFailed.value = false
+  if (request) modeDialog.value?.showModal()
+  else modeDialog.value?.close()
+})
+watch(store.mode, target => {
+  if (store.phase.value === 'paused') {
+    showToast('已找回上一轮进度，请在专注计时页手动继续。', 'success')
+    return
+  }
   showToast(
     target === 'demo'
       ? `已切换至「演示模式」：专注 ${store.settings.value.demoFocusSeconds} 秒 / 延后 ${store.settings.value.demoSnoozeSeconds} 秒 / 微运动 5 秒`
       : `已切换至「正常模式」：真实时长（专注 ${store.settings.value.normalFocusMinutes} 分钟 / 延后 ${store.settings.value.normalSnoozeMinutes} 分钟），与示例数据完全隔离`,
     'info'
   )
-}
+})
 
 const handleQuickResetDemo = () => {
   store.resetDemoDataOnly()
@@ -194,6 +207,26 @@ const handleQuickResetDemo = () => {
 
     <!-- Global Micro-Exercise Guided Modal -->
     <ExerciseGuideModal />
+
+    <dialog
+      ref="modeDialog" aria-labelledby="switch-title" aria-describedby="switch-note"
+      class="m-auto w-[min(410px,92vw)] rounded-3xl border border-emerald-100 bg-white p-6 text-slate-800 shadow-xl backdrop:bg-slate-950/35"
+      @cancel.prevent="store.cancelModeSwitch()"
+    >
+      <h2 id="switch-title" class="text-lg font-bold">保存本轮进度再切换？</h2>
+      <div class="my-4 flex justify-between rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-900">
+        <span>已专注 <b class="font-mono">{{ formatSecondsClock(store.currentSession.value?.elapsedFocusSeconds ?? 0) }}</b></span>
+        <span>剩余 <b class="font-mono">{{ formatSecondsClock(store.focusRemainingSeconds.value) }}</b></span>
+      </div>
+      <p id="switch-note" class="text-sm leading-6 text-slate-600">
+        切换到{{ store.pendingSwitch.value?.target === 'normal' ? '正常' : '演示' }}模式后，本轮会保存在此浏览器中。切回来时计时保持暂停，由你决定何时继续。
+      </p>
+      <p v-if="saveFailed" role="alert" class="mt-2 text-sm text-rose-700">进度保存失败，暂未切换。请检查浏览器存储权限。</p>
+      <div class="mt-5 flex gap-3">
+        <button autofocus type="button" class="rounded-xl border border-slate-200 px-5 py-3 text-sm" @click="store.cancelModeSwitch()">取消</button>
+        <button type="button" data-testid="mode-confirm" class="flex-1 rounded-xl bg-[#2e7d63] py-3 text-sm font-semibold text-white" @click="confirmSwitch">保存并切换</button>
+      </div>
+    </dialog>
 
     <!-- Global Toasts -->
     <ToastContainer />
