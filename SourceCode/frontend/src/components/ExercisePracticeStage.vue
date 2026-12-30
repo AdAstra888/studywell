@@ -45,7 +45,11 @@ const poseMeta = computed(() =>
 
 const allocatedSteps = computed<AllocatedExerciseStep[]>(() => {
   if (!session.value) return []
-  return buildAllocatedExerciseSteps(session.value.exercise, session.value.totalSeconds)
+  return buildAllocatedExerciseSteps(
+    session.value.exercise,
+    session.value.totalSeconds,
+    store.isDemoMode.value
+  )
 })
 
 const countdownDone = computed(() =>
@@ -212,7 +216,7 @@ const handleExitPractice = () => {
             class="micro-dur-text"
           >
             <template v-if="store.isDemoMode.value">
-              演示 {{ session.totalSeconds }}秒 · 原{{ session.exercise.durationSeconds }}秒
+              演示 {{ session.totalSeconds }}秒<span class="hidden sm:inline"> · 原{{ session.exercise.durationSeconds }}秒</span>
             </template>
             <template v-else>
               {{ session.totalSeconds }}秒
@@ -283,12 +287,32 @@ const handleExitPractice = () => {
       </button>
     </nav>
 
+    <!-- Demo Mode Lightweight Preview Notice (clearly distinguishes 5s demo preview vs normal standard set duration) -->
+    <div
+      v-if="store.isDemoMode.value"
+      class="mt-1.5 flex justify-center sm:mt-2"
+    >
+      <p
+        data-testid="practice-demo-preview-banner"
+        class="micro-demo-preview-pill"
+      >
+        <span class="hidden sm:inline">
+          演示缩时预览（共 {{ session.totalSeconds }} 秒，正常模式按整组 {{ session.exercise.durationSeconds }} 秒标准执行）
+        </span>
+        <span class="sm:hidden">
+          演示缩时预览（共 {{ session.totalSeconds }} 秒 · 正常整组 {{ session.exercise.durationSeconds }} 秒）
+        </span>
+      </p>
+    </div>
+
     <!-- Centered Serene Hero: Hand-Drawn Sticker + Large Clock + Single Merged Status + Borderless Cue -->
-    <div class="mt-2 flex flex-1 flex-col items-center justify-center sm:mt-5">
+    <div class="mt-1.5 flex flex-1 flex-col items-center justify-center sm:mt-4">
       <ExercisePose
         :id="session.exercise.id"
         :category="session.exercise.category"
         :step-index="displayedStepIndex"
+        :step-duration-seconds="displayedStep?.durationSeconds"
+        :is-demo-mode="store.isDemoMode.value"
         variant="practice"
       />
 

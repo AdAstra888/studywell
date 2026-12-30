@@ -3,8 +3,8 @@ import { computed } from 'vue'
 import type { ExerciseCategory } from '@/types/studywell'
 import {
   CATEGORY_TO_POSE_KIND,
-  getStepPoseMeta,
   poses,
+  resolveStepPoseInfo,
   type PoseKind,
 } from '@/data/poses'
 
@@ -14,11 +14,15 @@ const props = withDefaults(
     category?: ExerciseCategory
     variant?: 'card' | 'practice'
     stepIndex?: number
+    stepDurationSeconds?: number
+    isDemoMode?: boolean
   }>(),
   {
     category: undefined,
     variant: 'card',
     stepIndex: undefined,
+    stepDurationSeconds: undefined,
+    isDemoMode: false,
   }
 )
 
@@ -41,17 +45,18 @@ const effectiveStep = computed(() => {
   return Math.min(maxStep, Math.max(0, raw))
 })
 
-const activeStepMeta = computed(() =>
-  getStepPoseMeta(poseMeta.value, effectiveStep.value)
+const resolvedStepInfo = computed(() =>
+  resolveStepPoseInfo(poseMeta.value, effectiveStep.value, {
+    stepDurationSeconds: props.stepDurationSeconds,
+    isDemoMode: props.isDemoMode,
+  })
 )
 
-const ariaLabel = computed(
-  () => activeStepMeta.value?.ariaLabel ?? poseMeta.value?.label ?? '微运动动作方向图示'
+const ariaLabel = computed(() =>
+  isPractice.value ? resolvedStepInfo.value.ariaLabel : (poseMeta.value?.label ?? '微运动动作方向图示')
 )
 
-const callouts = computed(
-  () => activeStepMeta.value?.callouts ?? poseMeta.value?.callouts ?? {}
-)
+const callouts = computed(() => resolvedStepInfo.value.callouts)
 </script>
 
 <template>
