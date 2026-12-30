@@ -110,7 +110,7 @@ const handleSkip = async () => {
       data-testid="gentle-reminder-card"
       role="status"
       aria-live="polite"
-      class="fixed right-3 bottom-20 left-3 z-40 rounded-3xl border border-emerald-200/90 bg-white/95 p-4 shadow-2xl shadow-emerald-950/10 backdrop-blur-md sm:right-6 sm:bottom-6 sm:left-auto sm:w-[420px] sm:p-5"
+      class="sw-reminder-card fixed right-3 bottom-20 left-3 z-40 p-4 backdrop-blur-md sm:right-6 sm:bottom-6 sm:left-auto sm:w-[420px] sm:p-5"
     >
       <div class="flex items-start gap-3">
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">

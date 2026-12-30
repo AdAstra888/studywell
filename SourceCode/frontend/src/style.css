@@ -630,11 +630,11 @@ header [data-testid="mode-switcher"] button {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 296px;
+  min-height: 274px;
   border-radius: 24px;
   border: 1.5px solid var(--micro-card-border);
   background-color: transparent;
-  padding: 16px 18px 20px;
+  padding: 14px 16px 16px;
   cursor: pointer;
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease, transform 0.18s ease;
 }
@@ -807,8 +807,8 @@ header [data-testid="mode-switcher"] button {
 }
 
 .micro-pose-figure--card .micro-sticker-img {
-  height: 152px;
-  max-width: 224px;
+  height: 142px;
+  max-width: 214px;
 }
 
 .micro-pose-figure--practice .micro-pose-stage {
@@ -1235,5 +1235,128 @@ header [data-testid="mode-switcher"] button {
   .micro-demo-preview-pill {
     font-size: 11px;
     padding: 2px 10px;
+  }
+}
+
+/* Unified Warm Stationery Desk System for Dashboard, Settings & Reminder Toast */
+.sw-desk-shell {
+  --sw-shell-bg: color-mix(in srgb, var(--surface, #f8f5ef) 58%, #fffcf5 42%);
+  --sw-shell-dot: rgba(53, 59, 69, 0.11);
+  --sw-shell-border: rgba(53, 59, 69, 0.2);
+  --sw-card-border: rgba(53, 59, 69, 0.15);
+  --sw-card-shadow: rgba(53, 59, 69, 0.06);
+  --sw-kpi-focus-bg: #dff1fc;
+  --sw-kpi-focus-text: #0f2942;
+  --sw-kpi-move-bg: #fce4dd;
+  --sw-kpi-move-text: #4a1f15;
+  --sw-kpi-dur-bg: #f6ecd7;
+  --sw-kpi-dur-text: #47300a;
+
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  border: 2px solid var(--sw-shell-border);
+  background-color: var(--sw-shell-bg);
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.035);
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+
+.sw-desk-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--sw-shell-dot) 1.2px, transparent 1.2px);
+  background-size: 22px 22px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.sw-desk-shell > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sw-desk-card {
+  border-radius: 24px;
+  border: 1.6px solid var(--sw-card-border);
+  background-color: var(--color-white);
+  box-shadow: 0 3px 0 var(--sw-card-shadow);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.sw-desk-card--muted {
+  border-radius: 24px;
+  border: 1.5px solid var(--sw-card-border);
+  background-color: color-mix(in srgb, var(--color-slate-50) 82%, var(--color-white) 18%);
+  box-shadow: 0 2px 0 var(--sw-card-shadow);
+}
+
+.sw-desk-card--active {
+  border-color: var(--brand);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
+.sw-kpi-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.sw-kpi-pill--brand {
+  background-color: var(--color-emerald-100);
+  color: var(--color-emerald-900);
+}
+
+.sw-kpi-pill--focus {
+  background-color: var(--sw-kpi-focus-bg);
+  color: var(--sw-kpi-focus-text);
+}
+
+.sw-kpi-pill--move {
+  background-color: var(--sw-kpi-move-bg);
+  color: var(--sw-kpi-move-text);
+}
+
+.sw-kpi-pill--dur {
+  background-color: var(--sw-kpi-dur-bg);
+  color: var(--sw-kpi-dur-text);
+}
+
+.sw-reminder-card {
+  border-radius: 26px;
+  border: 2px solid color-mix(in srgb, var(--brand) 48%, rgba(53, 59, 69, 0.28));
+  background-color: color-mix(in srgb, var(--color-white) 96%, #fffaf2 4%);
+  box-shadow: 0 18px 42px rgba(36, 20, 11, 0.14), 0 4px 0 rgba(53, 59, 69, 0.08);
+}
+
+[data-tone="dark"] .sw-desk-shell {
+  --sw-shell-bg: color-mix(in srgb, var(--color-white, #1a2432) 70%, var(--surface, #121923) 30%);
+  --sw-shell-dot: rgba(216, 229, 244, 0.09);
+  --sw-shell-border: rgba(148, 169, 194, 0.28);
+  --sw-card-border: rgba(148, 169, 194, 0.22);
+  --sw-card-shadow: rgba(2, 6, 16, 0.36);
+  --sw-kpi-focus-bg: #1c344d;
+  --sw-kpi-focus-text: #d7eeff;
+  --sw-kpi-move-bg: #472a23;
+  --sw-kpi-move-text: #ffddd4;
+  --sw-kpi-dur-bg: #3e321b;
+  --sw-kpi-dur-text: #fae8be;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
+}
+
+[data-tone="dark"] .sw-reminder-card {
+  border-color: color-mix(in srgb, var(--brand-text) 45%, rgba(148, 169, 194, 0.36));
+  background-color: color-mix(in srgb, var(--color-white) 95%, #0b111b 5%);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 639px) {
+  .sw-desk-shell {
+    border-radius: 22px;
   }
 }

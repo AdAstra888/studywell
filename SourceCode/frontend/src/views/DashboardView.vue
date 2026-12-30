@@ -285,13 +285,13 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="sw-desk-shell space-y-4 p-4 sm:space-y-5 sm:p-6">
     <!-- Top Header & Quick Actions -->
     <section
-      class="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs"
+      class="sw-desk-card flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5"
     >
       <div>
-        <h1 class="text-lg font-bold text-slate-900 sm:text-xl">活动记录与健康统计看板</h1>
+        <h1 class="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">活动记录与健康统计看板</h1>
         <p class="mt-0.5 text-xs text-slate-500">
           所有统计均由明细记录实时计算，修改或删除后立即同步更新
         </p>
@@ -300,7 +300,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         <button
           type="button"
           data-testid="btn-manual-add-record"
-          class="sw-brand-solid flex min-h-[44px] items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-semibold shadow-xs transition"
+          class="sw-brand-solid flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold shadow-xs transition"
           @click="openAddModal"
         >
           <Plus class="h-3.5 w-3.5" />
@@ -309,7 +309,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         <button
           type="button"
           data-testid="btn-clear-current-records"
-          class="flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          class="flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
           @click="openConfirmModal('clear')"
         >
           <Eraser class="h-3.5 w-3.5" />
@@ -319,7 +319,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
           v-if="store.isDemoMode.value"
           type="button"
           data-testid="btn-dashboard-reset-demo"
-          class="flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+          class="flex min-h-[44px] items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 transition hover:bg-amber-100"
           @click="openConfirmModal('reset')"
         >
           <RotateCcw class="h-3.5 w-3.5" />
@@ -330,11 +330,11 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
 
     <!-- KPI Cards -->
     <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <p class="text-xs text-slate-500">整体休息达标率</p>
+      <div class="sw-desk-card p-4">
+        <span class="sw-kpi-pill sw-kpi-pill--brand">整体休息达标率</span>
         <p
           data-testid="kpi-completion-rate"
-          class="mt-1.5 text-2xl font-bold text-emerald-700 sm:text-3xl"
+          class="mt-2 text-2xl font-extrabold text-emerald-700 tabular-nums sm:text-3xl"
         >
           {{ store.overallSummary.value.completionRateDisplay }}
         </p>
@@ -343,9 +343,9 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         </p>
       </div>
 
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <p class="text-xs text-slate-500">累计有效专注</p>
-        <p data-testid="kpi-total-focus" class="mt-1.5 text-2xl font-bold text-slate-900 sm:text-3xl">
+      <div class="sw-desk-card p-4">
+        <span class="sw-kpi-pill sw-kpi-pill--focus">累计有效专注</span>
+        <p data-testid="kpi-total-focus" class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums sm:text-3xl">
           {{ formatFocusDurationLabel(store.overallSummary.value.totalFocusSeconds) }}
         </p>
         <p class="mt-1 text-[11px] text-slate-500">
@@ -353,22 +353,22 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         </p>
       </div>
 
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <p class="text-xs text-slate-500">已完成微运动</p>
-        <p data-testid="kpi-completed-count" class="mt-1.5 text-2xl font-bold text-slate-900 sm:text-3xl">
+      <div class="sw-desk-card p-4">
+        <span class="sw-kpi-pill sw-kpi-pill--move">已完成微运动</span>
+        <p data-testid="kpi-completed-count" class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums sm:text-3xl">
           {{ store.overallSummary.value.completedBreakCount }}
-          <span class="text-xs font-normal text-slate-500">次</span>
+          <span class="text-xs font-medium text-slate-500">次</span>
         </p>
         <p data-testid="kpi-skipped-count" class="mt-1 text-[11px] text-slate-500">
           跳过 {{ store.overallSummary.value.skippedBreakCount }} 次 · 延后 {{ store.overallSummary.value.snoozedBreakCount }} 次
         </p>
       </div>
 
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <p class="text-xs text-slate-500">累计微运动时长</p>
-        <p class="mt-1.5 text-2xl font-bold text-slate-900 sm:text-3xl">
+      <div class="sw-desk-card p-4">
+        <span class="sw-kpi-pill sw-kpi-pill--dur">累计微运动时长</span>
+        <p class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums sm:text-3xl">
           {{ store.overallSummary.value.totalExerciseSeconds }}
-          <span class="text-xs font-normal text-slate-500">秒</span>
+          <span class="text-xs font-medium text-slate-500">秒</span>
         </p>
         <p class="mt-1 text-[11px] text-slate-500">
           仅计入已确认完成的活动记录
@@ -377,11 +377,11 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
     </section>
 
     <!-- ECharts Visualizations -->
-    <section class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-7">
+    <section class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
+      <div class="sw-desk-card p-4 sm:p-5 lg:col-span-7">
         <div class="mb-3 flex items-center justify-between">
           <div>
-            <h2 class="text-sm font-bold text-slate-900">近 7 日专注与休息趋势</h2>
+            <h2 class="text-sm font-extrabold text-slate-900">近 7 日专注与休息趋势</h2>
             <p class="text-[11px] text-slate-500">柱状为专注分钟数，折线为已完成休息与跳过提醒次数</p>
           </div>
           <BarChart3 class="h-4 w-4 text-emerald-600" />
@@ -394,9 +394,9 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
         />
       </div>
 
-      <div class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-5">
+      <div class="sw-desk-card p-4 sm:p-5 lg:col-span-5">
         <div class="mb-3">
-          <h2 class="text-sm font-bold text-slate-900">已完成微运动部位分布</h2>
+          <h2 class="text-sm font-extrabold text-slate-900">已完成微运动部位分布</h2>
           <p class="text-[11px] text-slate-500">仅统计已完成微运动，跳过与延后不计入分布</p>
         </div>
         <EChartBox
@@ -409,7 +409,7 @@ const getCategoryForActivity = (rec: ActivityRecord) => {
     </section>
 
     <!-- Detail Records Tabs -->
-    <section class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
+    <section class="sw-desk-card p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-1.5">
           <button

@@ -142,7 +142,7 @@ const handleRetryConnection = async () => {
             class="flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium whitespace-nowrap transition lg:px-3 lg:text-sm"
             :class="
               currentName === item.name
-                ? 'bg-white text-emerald-800 shadow-xs'
+                ? 'bg-white text-emerald-800 font-bold shadow-xs ring-1 ring-emerald-200/80'
                 : 'text-slate-600 hover:text-slate-900'
             "
           >

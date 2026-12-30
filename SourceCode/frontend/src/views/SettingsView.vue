@@ -223,13 +223,13 @@ const formatFeedbackTime = (iso: string) => {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="sw-desk-shell space-y-4 p-4 sm:space-y-5 sm:p-6">
     <!-- Mode Switch & Isolation Explanation -->
-    <section class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+    <section class="sw-desk-card p-5 sm:p-6">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <Sparkles class="h-5 w-5 text-emerald-700" />
-          <h1 class="text-lg font-bold text-slate-900 sm:text-xl">模式切换与时长设置</h1>
+          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">模式切换与时长设置</h1>
         </div>
         <span
           v-if="store.backendChecked.value"
@@ -315,15 +315,15 @@ const formatFeedbackTime = (iso: string) => {
     </section>
 
     <!-- Duration Configuration (Strictly Active Mode Editable) -->
-    <section class="grid grid-cols-1 gap-5 md:grid-cols-2">
+    <section class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
       <!-- Normal Mode Timing -->
       <div
         data-testid="settings-normal-panel"
-        class="rounded-3xl border p-5 shadow-xs transition"
+        class="p-5 transition"
         :class="
           !store.isDemoMode.value
-            ? 'border-emerald-300 bg-white'
-            : 'border-slate-200/80 bg-slate-50/70'
+            ? 'sw-desk-card sw-desk-card--active'
+            : 'sw-desk-card--muted'
         "
       >
         <div class="flex items-center justify-between gap-2">
@@ -426,11 +426,11 @@ const formatFeedbackTime = (iso: string) => {
       <!-- Demo Mode Acceleration Timing -->
       <div
         data-testid="settings-demo-panel"
-        class="rounded-3xl border p-5 shadow-xs transition"
+        class="p-5 transition"
         :class="
           store.isDemoMode.value
-            ? 'border-amber-300 bg-white'
-            : 'border-slate-200/80 bg-slate-50/70'
+            ? 'sw-desk-card border-amber-400'
+            : 'sw-desk-card--muted'
         "
       >
         <div class="flex items-center justify-between gap-2">
@@ -533,7 +533,7 @@ const formatFeedbackTime = (iso: string) => {
 
     <section
       data-testid="appearance-section"
-      class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
+      class="sw-desk-card p-5 sm:p-6"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
@@ -583,7 +583,7 @@ const formatFeedbackTime = (iso: string) => {
                   class="h-4 w-4 shrink-0 rounded-full border shadow-2xs"
                   :class="
                     appearance.colorMode === 'preset' && appearance.preset === key
-                      ? 'border-current/40'
+                      ? 'border-black/25 ring-2 ring-white/80'
                       : 'border-slate-900/15'
                   "
                   :style="{ backgroundColor: meta.hex }"
@@ -732,7 +732,7 @@ const formatFeedbackTime = (iso: string) => {
     <!-- Shared Reminder & Sound Preferences -->
     <section
       data-testid="shared-preferences-section"
-      class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs"
+      class="sw-desk-card p-5"
     >
       <div class="flex items-center gap-2">
         <Bell class="h-4 w-4 text-emerald-700" />
@@ -834,7 +834,7 @@ const formatFeedbackTime = (iso: string) => {
     </section>
 
     <!-- Data Isolation & Independent Reset Controls -->
-    <section class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
+    <section class="sw-desk-card p-5">
       <div class="flex items-center gap-2">
         <Database class="h-4 w-4 text-emerald-700" />
         <h2 class="text-sm font-bold text-slate-900">数据管理与独立重置</h2>
@@ -894,7 +894,7 @@ const formatFeedbackTime = (iso: string) => {
     <!-- User Feedback Section -->
     <section
       data-testid="feedback-section"
-      class="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs"
+      class="sw-desk-card p-5"
     >
       <div class="flex items-center gap-2">
         <MessageSquare class="h-4 w-4 text-emerald-700" />
